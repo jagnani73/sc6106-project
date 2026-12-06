@@ -77,8 +77,14 @@ const App = (() => {
     }
   }
 
+  // The wallet: MetaMask, or the development test wallet (dev-wallet.js), which the server loads only in debug
+  // mode with DEV_WALLET_RPC set.
+  function provider() {
+    return window.devWallet || window.ethereum;
+  }
+
   function hasWallet() {
-    return typeof window.ethereum !== 'undefined';
+    return Boolean(provider());
   }
 
   // `preferred`: the account to act as. Defaults to the signed-in wallet, so the app keeps using it even when
@@ -86,8 +92,8 @@ const App = (() => {
   async function connect(preferred) {
     if (!state.config.configured) throw new Error('The contracts are not deployed yet.');
     if (!hasWallet()) throw new Error('MetaMask is not installed. Install it from metamask.io, then reload this page.');
-    state.web3 = state.web3 || new Web3(window.ethereum);
-    const accounts = (await window.ethereum.request({ method: 'eth_requestAccounts' })).map((a) => a.toLowerCase());
+    state.web3 = state.web3 || new Web3(provider());
+    const accounts = (await provider().request({ method: 'eth_requestAccounts' })).map((a) => a.toLowerCase());
     const want = preferred || (state.me && state.me.wallet);
     state.account = want && accounts.includes(want) ? want : accounts[0];
     await ensureChain();
@@ -100,10 +106,10 @@ const App = (() => {
 
   async function ensureChain() {
     const want = state.config.chainIdHex.toLowerCase();
-    const current = (await window.ethereum.request({ method: 'eth_chainId' })).toLowerCase();
+    const current = (await provider().request({ method: 'eth_chainId' })).toLowerCase();
     if (current === want) return;
     try {
-      await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: want }] });
+      await provider().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: want }] });
     } catch (err) {
       throw new Error(`Switch MetaMask to the Sepolia test network (chain id ${state.config.chainId}).`);
     }
@@ -113,7 +119,7 @@ const App = (() => {
   // site, so a user could never sign in as a different account. Returns the chosen address if exactly one.
   async function pickAccount() {
     try {
-      const permissions = await window.ethereum.request({
+      const permissions = await provider().request({
         method: 'wallet_requestPermissions',
         params: [{ eth_accounts: {} }],
       });
@@ -136,7 +142,7 @@ const App = (() => {
     try {
       const account = await connect(await pickAccount());
       const { message } = await api('/auth/nonce', { method: 'POST', body: { address: account } });
-      const signature = await window.ethereum.request({
+      const signature = await provider().request({
         method: 'personal_sign',
         params: [state.web3.utils.utf8ToHex(message), account],
       });
@@ -356,14 +362,14 @@ const App = (() => {
       }
       await renderWallet();
       if (hasWallet()) {
-        window.ethereum.on?.('accountsChanged', (accounts) => {
+        provider().on?.('accountsChanged', (accounts) => {
           if (state.signingIn) return;
           // Keep the page if the signed-in wallet is still connected: the app keeps acting as that wallet.
           const connected = (accounts || []).map((a) => a.toLowerCase());
           if (state.me && connected.includes(state.me.wallet)) return;
           window.location.reload();
         });
-        window.ethereum.on?.('chainChanged', () => window.location.reload());
+        provider().on?.('chainChanged', () => window.location.reload());
       }
       if (onReady) await onReady();
     } catch (err) {
@@ -390,7 +396,7 @@ const App = (() => {
   }
 
   return {
-    state, api, start, connect, signIn, send, ensureAllowance, reportTx, explain, refreshBalance, requireVerified,
+    state, api, start, connect, signIn, send, ensureAllowance, reportTx, explain, refreshBalance, requireVerified, hasWallet,
     toWei, fromWei, money, pct, date, dateTime, short, party, badge, txLink, addressLink, escape, toast, action,
   };
 })();

@@ -80,7 +80,7 @@ App.start(async () => {
     const localHash = new Web3().utils.keccak256(bytes).toLowerCase();
     let chainHash = null;
     let source = '';
-    if (inv.tokenId && App.state.config.configured && window.ethereum) {
+    if (inv.tokenId && App.state.config.configured && App.hasWallet()) {
       await App.connect();
       chainHash = (await App.state.contracts.registry.methods.getInvoice(inv.tokenId).call()).docHash.toLowerCase();
       source = 'read live from the registry contract';

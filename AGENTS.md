@@ -45,6 +45,17 @@ This repository needs tests: the brief grades smart contract testing. Write and 
 - Check custom errors by selector: `Assert.equal(_sel(data), bytes32(Contract.Error.selector), ...)`.
 - API tests use a FakeChain (`tests/conftest.py`) and a temporary SQLite file (`TEST_DATABASE_URL` overrides it). Signatures in auth tests are real.
 
+## UI testing without MetaMask
+
+`app/static/js/dev-wallet.js` stands in for MetaMask so a person or an agent can drive every page in a browser. It forwards JSON-RPC to a local chain whose accounts are unlocked (ganache) and shows an account switcher in the bottom-left corner. The server includes it only when `FLASK_DEBUG=1` and `DEV_WALLET_RPC` are both set, so it never loads on Render or with a real wallet.
+
+1. Start a local chain: `npx ganache@7.9.2 --chain.chainId 1337 --server.port 8546 --wallet.deterministic`.
+2. Deploy a contract set to it from its account #0, and write a deployment file with `"chainId": 1337`.
+3. Run the server with `FLASK_DEBUG=1`, `DEV_WALLET_RPC=http://127.0.0.1:8546`, `RPC_URL=http://127.0.0.1:8546`, `CHAIN_ID=1337`, `DEPLOYMENT_FILE=<that file>`, `ADMIN_WALLETS=<account #0>` and a separate `DATABASE_URL`.
+4. To act as another account, pick it in the switcher, click "Sign out", then sign in again.
+
+Ganache has no `personal_sign`; the test wallet maps it to `eth_sign`, which signs the same prefixed message.
+
 ## Conventions
 
 - Contracts import OpenZeppelin as `@openzeppelin/contracts@5.6.1/...`. Remix resolves this through unpkg. `scripts/build-abi.mjs` maps it to `node_modules`. Change both the import paths and `OZ_VERSION` together.

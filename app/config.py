@@ -51,5 +51,9 @@ class Config:
     # The log scan stops this many blocks below the head, so a short reorganisation is not indexed.
     SYNC_CONFIRMATIONS = 2
 
+    # Development-only test wallet (static/js/dev-wallet.js) for UI testing against a local chain with
+    # unlocked accounts. Ignored unless FLASK_DEBUG=1, so it can never load in production.
+    DEV_WALLET_RPC = os.environ.get("DEV_WALLET_RPC", "") if DEBUG else ""
+
     # Render terminates TLS at a proxy. Trust its X-Forwarded-* headers only when this is set.
     BEHIND_PROXY = os.environ.get("BEHIND_PROXY", "0") == "1"

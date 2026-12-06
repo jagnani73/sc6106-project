@@ -1,0 +1,89 @@
+// DEVELOPMENT ONLY. A stand-in for MetaMask for automated UI testing against a local chain (ganache) whose
+// accounts are unlocked. The server includes this file only in debug mode with DEV_WALLET_RPC set, so it
+// never runs on Render or against Sepolia. It forwards JSON-RPC to the node and shows an account switcher.
+(() => {
+  const rpc = window.DEV_WALLET_RPC;
+  const storageKey = 'devWallet.account';
+  const listeners = {};
+  let accounts = [];
+  let selected = localStorage.getItem(storageKey);
+  let nextId = 0;
+
+  async function call(method, params = []) {
+    const res = await fetch(rpc, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: (nextId += 1), method, params }),
+    });
+    const body = await res.json();
+    if (body.error) {
+      const err = new Error(body.error.message);
+      err.code = body.error.code;
+      err.data = body.error.data;
+      throw err;
+    }
+    return body.result;
+  }
+
+  async function ready() {
+    if (!accounts.length) accounts = (await call('eth_accounts')).map((a) => a.toLowerCase());
+    if (!selected || !accounts.includes(selected)) selected = accounts[0];
+  }
+
+  function emit(event, value) {
+    (listeners[event] || []).forEach((fn) => fn(value));
+  }
+
+  window.devWallet = {
+    isDevWallet: true,
+    async request({ method, params = [] }) {
+      await ready();
+      switch (method) {
+        case 'eth_requestAccounts':
+        case 'eth_accounts':
+          return [selected];
+        case 'wallet_requestPermissions':
+          return [{ parentCapability: 'eth_accounts', caveats: [{ type: 'restrictReturnedAccounts', value: [selected] }] }];
+        case 'wallet_switchEthereumChain':
+          return null;
+        case 'personal_sign': // ganache has no personal_sign; its eth_sign applies the same message prefix
+          return call('eth_sign', [params[1], params[0]]);
+        default:
+          return call(method, params);
+      }
+    },
+    on(event, fn) {
+      (listeners[event] = listeners[event] || []).push(fn);
+    },
+    removeListener(event, fn) {
+      listeners[event] = (listeners[event] || []).filter((f) => f !== fn);
+    },
+  };
+
+  // Account switcher, fixed in the bottom-left corner.
+  ready().then(() => {
+    const box = document.createElement('div');
+    box.id = 'dev-wallet';
+    box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:60;background:#fff3cd;border:1px solid #e0a800;'
+      + 'border-radius:6px;padding:4px 8px;font:12px monospace;';
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Dev wallet account');
+    select.style.cssText = 'margin:0;padding:2px 4px;font:12px monospace;width:auto;';
+    accounts.forEach((a, i) => {
+      const option = document.createElement('option');
+      option.value = a;
+      option.textContent = `#${i} ${a}`;
+      option.selected = a === selected;
+      select.appendChild(option);
+    });
+    select.onchange = () => {
+      selected = select.value;
+      localStorage.setItem(storageKey, selected);
+      emit('accountsChanged', [selected]);
+    };
+    const label = document.createElement('span');
+    label.textContent = 'DEV WALLET ';
+    box.append(label, select);
+    document.body.appendChild(box);
+  });
+})();

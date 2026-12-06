@@ -43,6 +43,10 @@
 
     <script src="https://cdn.jsdelivr.net/npm/web3@4.16.0/dist/web3.min.js"
             integrity="sha384-Ptk2PWqkZWMoP7ivsQOoijqfM5hQC4AgIEmQ+WUgk2OY5eNAmVLXunFrfpnZhmkb" crossorigin="anonymous"></script>
+    {% if config.DEV_WALLET_RPC %}
+    <script>window.DEV_WALLET_RPC = {{ config.DEV_WALLET_RPC|tojson }};</script>
+    <script src="{{ url_for('static', filename='js/dev-wallet.js') }}"></script>
+    {% endif %}
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
     {% block scripts %}{% endblock %}
   </body>
