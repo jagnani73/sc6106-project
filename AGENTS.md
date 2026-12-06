@@ -48,6 +48,9 @@ This repository needs tests: the brief grades smart contract testing. Write and 
 - Test files import contracts from the workspace root (`contracts/...`). Relative imports break the `remix-tests` CLI on Windows: it passes backslash paths, and solc then resolves `../X.sol` to `X.sol`.
 - After a contract change, run `pnpm run build:abi` and commit `app/static/abi/*.json`. Render does not run Node.
 - The server never signs transactions. The chain is the source of truth. `app/indexer.py` applies each event once, keyed by `(tx_hash, log_index)`. To react to a new event, add a handler to `HANDLERS`.
+- Handlers assume chain order. When an invoice event arrives after a later one of the same token, the indexer replays all that token's events (`_rebuild_invoice`). Keep handlers free of side effects outside the invoice row, so a replay is safe.
+- Off-chain rows never override the chain: the on-chain company name wins, UEN uniqueness applies only to verified companies, and a draft links to a token only when every on-chain term matches.
+- `InvoiceRegistry.setMarket` works once. There is no `MARKET_ROLE`. A test that needs a second market must deploy a new registry.
 - Only `POST /api/tx` and `POST /api/sync` write chain data. Both read logs from the node, never from the client.
 - Escape every dynamic string in page scripts with `App.escape` before you put it in `innerHTML`.
 - Amounts: tSGD has 18 decimals. The database stores `Numeric(38, 18)` in tSGD units. The API returns decimal strings.

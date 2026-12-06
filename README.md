@@ -6,7 +6,9 @@ Group project for SC6106 Blockchain Development Fundamentals (Part 1), Nanyang T
 
 InvoiceChain is a decentralised application (DApp) for invoice financing, also called factoring. A small supplier sells a buyer-confirmed invoice to a financier at a discount and gets cash before the due date. At maturity, the buyer pays the full amount to the financier.
 
-The DApp targets one fraud type: double financing. In that fraud, a supplier pledges the same invoice to more than one lender. Each lender sees only its own records, so no single lender can detect it. InvoiceChain keeps one shared registry of live invoices on Ethereum. The registry rejects a second invoice with the same supplier, buyer and invoice number, or the same document.
+The DApp targets one fraud type: double financing. In that fraud, a supplier pledges the same invoice to more than one lender. Each lender sees only its own records, so no single lender can detect it. InvoiceChain keeps one shared registry of live invoices on Ethereum. The registry rejects a second invoice with the same supplier, buyer and invoice number, or a second invoice from the same supplier with the same document.
+
+The registry catches exact duplicates only. A supplier who changes the invoice number and re-saves the document creates a new key. The buyer's on-chain confirmation is therefore the final control: no invoice can be financed until its buyer confirms the debt.
 
 ## Status
 
@@ -42,7 +44,7 @@ stateDiagram-v2
     Defaulted --> Repaid: repayInvoice (buyer)
 ```
 
-A rejected or cancelled invoice releases its key and document hash, so the supplier can register a corrected invoice. A financed invoice never releases them.
+A rejected or cancelled invoice releases its invoice key and document key, so the supplier can register a corrected invoice. A financed invoice never releases them.
 
 ## Architecture
 
@@ -55,7 +57,7 @@ flowchart LR
     F -- SQLAlchemy --> D[(Postgres<br/>off-chain data + event cache)]
 ```
 
-- **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. `POST /api/sync` scans logs for transactions sent outside the app, for example from Remix.
+- **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. `POST /api/sync` scans logs for transactions sent outside the app, for example from Remix. The scan stops two blocks below the chain head. If an event arrives after a later event of the same invoice, the server replays all events of that invoice in chain order.
 - **Off-chain data.** Invoice numbers, documents and descriptions stay in Postgres. Only their keccak256 hashes go on-chain. The invoice page recomputes the document hash in the browser and compares it with the registry.
 - **Wallet sign-in.** The API uses a Sign-In with Ethereum style message (EIP-4361). The server checks that the signature recovers to the claimed address. A signature costs no gas.
 
@@ -64,20 +66,28 @@ flowchart LR
 | Contract | Purpose |
 | --- | --- |
 | `TestSGD` | ERC-20 test stablecoin with a faucet (100,000 tSGD per wallet per day). It has no value. |
-| `InvoiceRegistry` | Company registry and ERC-721 invoice tokens. Blocks duplicate invoice keys and document hashes. Only the market can move a token. |
+| `InvoiceRegistry` | Company registry and ERC-721 invoice tokens. Blocks duplicate invoice keys and document keys. Only the market can change financing status or move a token. |
 | `InvoiceMarket` | Listing, funding, repayment and default. Charges a platform fee (capped at 5%). Pausing stops new listings and funding, but repayment stays open. |
 
 The contracts use OpenZeppelin Contracts 5.6.1: `ERC20`, `ERC721`, `AccessControl`, `Pausable`, `ReentrancyGuard` and `SafeERC20`.
 
 ### Security measures
 
-- Role-based access control: `VERIFIER_ROLE` registers companies, `MARKET_ROLE` changes invoice status, and `PAUSER_ROLE` pauses the market.
+- Roles: `VERIFIER_ROLE` registers and suspends companies, and `PAUSER_ROLE` pauses the market.
+- The admin links the registry to the market once with `setMarket`. Nobody can change that link later, so no admin can take over financing status or move invoice tokens.
 - The registry checks every status transition, even when the market calls it.
+- The document key combines the supplier's UEN with the document hash. Another company cannot block a supplier's document by registering the same hash first.
 - `fundInvoice` takes a `maxPrice`, so a relist at a higher price cannot overcharge the financier.
-- The fee rate is fixed when an invoice is listed, so a later fee change cannot reduce what the supplier receives.
-- The market blocks self-dealing. The supplier or buyer cannot fund their own invoice.
+- The fee rate and the grace period are fixed when an invoice is listed. A later admin change cannot alter the agreed terms.
+- The market blocks self-dealing: the supplier or buyer cannot fund their own invoice. It also blocks listing and funding while the supplier or the buyer is suspended. A suspended buyer can still repay.
 - State changes happen before token transfers, and the funding and repayment functions use `nonReentrant`.
 - The API checks file signatures on uploads, blocks cross-site writes and sends `nosniff` and frame-deny headers.
+
+### Trust assumptions
+
+- The verifier is trusted to register only real companies, with the correct UEN for each wallet.
+- The pauser can stop new listings and funding, but cannot stop repayment or move funds.
+- The market contract never holds tokens. Each payment goes directly from the payer to the payee.
 
 ## Repository layout
 
@@ -146,6 +156,9 @@ See [docs/deployment.md](docs/deployment.md) for the Remix deployment to Sepolia
 - tSGD is a test token. A production system would settle in a regulated stablecoin or through a bank.
 - The verifier is one trusted role. A production system would check UENs against the ACRA register.
 - Invoice amounts, parties and due dates are public on-chain. Only the invoice number and document are hidden behind hashes.
+- Every verified company can open the document of a listed invoice, including a competitor of the supplier or buyer. There is no separate financier role yet.
+- The server accepts a reported transaction as soon as it is mined. If a chain reorganisation drops that transaction, the database keeps it. The log scan avoids this only for the two newest blocks.
+- The contract tests cannot move time forward, so they do not cover a successful `markDefault` or a repayment after default.
 - A free Render Postgres database expires 30 days after creation.
 
 ## Documents

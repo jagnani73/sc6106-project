@@ -24,8 +24,12 @@ Prerequisites: MetaMask on the Sepolia network, with Sepolia ETH from a faucet i
       - `treasury_`: the wallet that receives platform fees
       - `feeBps_`: `50` (0.5%)
       - `gracePeriod_`: seconds before a late invoice can default, for example `86400` (1 day)
-7. On `InvoiceRegistry`, call `grantRole` with the value of `MARKET_ROLE()` and the InvoiceMarket address.
-   You can also do this later from the app's verifier page ("Grant role").
+
+      Each listing keeps the fee and grace period that apply when it is listed.
+7. On `InvoiceRegistry`, call `setMarket` with the InvoiceMarket address.
+   > **Warning:** `setMarket` works only once. Check the address before you send the transaction. A wrong address means you must redeploy the registry.
+
+   You can also do this later from the app's verifier page ("Link market (one time)").
 8. Optional: on `InvoiceRegistry`, call `setBaseURI` with `https://<your-render-host>/api/tokens/`, so wallets can show invoice token metadata.
 9. Optional: verify the three contracts on Etherscan with Remix's contract verification plugin.
 
