@@ -32,3 +32,12 @@ Thumbs.db
 .claude/settings.local.json
 .claude/decisions/
 ~$*
+
+# Local MCP config (holds the database URL)
+.mcp.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
