@@ -2,7 +2,6 @@
 App.start(async () => {
   if (!App.requireVerified(document.getElementById('buyer'), true)) return;
   const e = App.escape;
-  let invoices = [];
 
   const ACTIONS = {
     pending: [['View document', 'doc', 'secondary outline'], ['Confirm', 'confirm'], ['Reject', 'reject', 'secondary outline']],
@@ -18,7 +17,7 @@ App.start(async () => {
       return;
     }
     await App.action(button, async () => {
-      await App.connect();
+      await App.wallet();
       const { registry, market } = App.state.contracts;
       if (kind === 'confirm') {
         await App.send('Confirm invoice', registry.methods.confirmInvoice(inv.tokenId));
@@ -31,9 +30,9 @@ App.start(async () => {
         if (!ok) return;
         await App.send('Reject invoice', registry.methods.rejectInvoice(inv.tokenId));
       } else if (kind === 'repay') {
-        const amount = App.toWei(inv.faceValue);
-        await App.ensureAllowance(amount);
-        await App.send('Repay invoice', market.methods.repayInvoice(inv.tokenId));
+        const holder = inv.financier ? inv.financier.name || App.short(inv.financier.wallet) : 'the holder of the invoice token';
+        const review = `Repay invoice #${inv.tokenId}? You pay ${App.money(inv.faceValue)} to ${holder}. There is no fee.`;
+        if (!(await App.sendPayment('Repay invoice', market.methods.repayInvoice(inv.tokenId), App.toWei(inv.faceValue), review))) return;
         await App.refreshBalance();
       }
       await load();
@@ -41,7 +40,9 @@ App.start(async () => {
   }
 
   async function load() {
-    invoices = await App.api('/invoices?view=buyer');
+    const invoices = await App.api('/invoices?view=buyer');
+    // The contract marks a repayment late against chain time, which can differ from the browser clock.
+    const now = await App.chainNow();
     // Payables are debts the buyer has confirmed. Pending invoices are claims it has not accepted yet.
     const sum = (list) => list.reduce((total, i) => total + Number(i.faceValue), 0);
     const owed = invoices.filter((i) => ['confirmed', 'listed', 'funded', 'defaulted'].includes(i.status));
@@ -56,11 +57,12 @@ App.start(async () => {
       return;
     }
     rows.innerHTML = invoices.map((inv, i) => {
-      const overdue = ['funded', 'defaulted'].includes(inv.status) && Date.parse(inv.dueAt) < Date.now();
+      const overdue = ['funded', 'defaulted'].includes(inv.status) && App.pastDue(inv, now);
       // An invoice registered outside the app has no stored number or document to check. The registry only
       // catches exact duplicates, so the buyer's confirmation is the last check against a re-numbered copy.
       const unverifiable = inv.status === 'pending' && !inv.hasDocument;
-      const actions = (ACTIONS[inv.status] || []).filter(([, kind]) => !(unverifiable && kind === 'doc'));
+      // Without a stored document, "View document" would open an error page.
+      const actions = (ACTIONS[inv.status] || []).filter(([, kind]) => !(kind === 'doc' && !inv.hasDocument));
       const buttons = actions
         .map(([label, kind, cls]) => {
           const text = unverifiable && kind === 'confirm' ? 'Confirm without a document' : label;
@@ -73,19 +75,22 @@ App.start(async () => {
       const payTo = !inv.financier ? ''
         : due ? `<small class="muted">pay to ${payee}</small>`
           : inv.status === 'repaid' ? `<small class="muted">paid to ${payee}</small>` : '';
-      return `<tr>
+      return `<tr data-key="${inv.id}">
         <td><a href="${App.invoiceUrl(inv)}">#${inv.tokenId}</a></td>
-        <td>${e(inv.invoiceNumber || '–')}</td>
+        <td class="nowrap">${e(inv.invoiceNumber || '–')}</td>
         <td>${App.party(inv.supplier)}</td>
         <td class="num">${App.money(inv.faceValue)}</td>
-        <td>${App.date(inv.dueAt)}${overdue ? ' <span class="badge defaulted">overdue</span>' : ''}</td>
+        <td class="nowrap">${App.date(inv.dueAt)}${overdue ? ' <span class="badge defaulted">overdue</span>' : ''}</td>
         <td>${App.badge(inv.status)}</td>
         <td><div class="actions">${buttons}${payTo}</div></td></tr>`;
     }).join('');
+    // Each button keeps the invoice it was drawn for, so a later reload of the list cannot point it at another one.
     rows.querySelectorAll('button[data-kind]').forEach((b) => {
-      b.onclick = () => runAction(b.dataset.kind, invoices[Number(b.dataset.i)], b);
+      const inv = invoices[Number(b.dataset.i)];
+      b.onclick = () => runAction(b.dataset.kind, inv, b);
     });
   }
 
+  App.onRefresh(load);
   await load();
 });

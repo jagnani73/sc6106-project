@@ -18,11 +18,37 @@
   margin-bottom: 1rem;
 }
 .banner.error { background: #fdecea; border-color: #f1a7a0; }
+.banner button { width: auto; margin: 0 0 0 0.5rem; padding: 0.2rem 0.7rem; font-size: 0.85rem; }
 
 #wallet-area { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-#wallet-area button { margin: 0; padding: 0.35rem 0.8rem; font-size: 0.9rem; }
-.wallet-chip { font-size: 0.85rem; line-height: 1.2; text-align: right; }
+#wallet-area button { margin: 0; padding: 0.35rem 0.8rem; font-size: 0.9rem; white-space: nowrap; }
+.wallet-chip { font-size: 0.85rem; line-height: 1.2; text-align: right; white-space: nowrap; }
 .wallet-chip small { color: var(--muted); display: block; }
+.wallet-chip .addr-compact { display: none; }
+
+/* Tablet widths: Pico's column is 510 px up to 767 px and 700 px up to 1023 px. Use the full width instead. */
+@media (min-width: 576px) and (max-width: 1023.98px) {
+  .container { max-width: 100%; padding-inline: calc(var(--pico-spacing) * 1.5); }
+}
+
+/* Narrow screens: the brand and the wallet share the first header row; the page links take a second row. */
+@media (max-width: 768px) {
+  .site-header nav > ul:last-child { order: 2; margin-left: auto; }
+  .site-header .nav-links {
+    order: 3; flex-basis: 100%; overflow-x: auto;
+    margin-left: calc(var(--pico-nav-element-spacing-horizontal) * -1);
+  }
+  .site-header .nav-links li { white-space: nowrap; }
+  #wallet-area { flex-wrap: nowrap; }
+}
+@media (max-width: 480px) {
+  .site-header nav { --pico-nav-element-spacing-horizontal: 0.35rem; }
+  .brand strong { font-size: 0.95rem; }
+  .wallet-chip .addr-full, .wallet-chip .wallet-label { display: none; }
+  .wallet-chip .addr-compact { display: inline; }
+  #wallet-area { gap: 0.3rem; flex-wrap: wrap; justify-content: flex-end; }
+  #wallet-area button { padding: 0.25rem 0.5rem; font-size: 0.8rem; }
+}
 
 .badge {
   display: inline-block;
@@ -48,9 +74,12 @@ table.data { font-size: 0.92rem; }
 table.data td, table.data th { vertical-align: middle; }
 .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .actions button, .actions a[role="button"] { margin: 0; padding: 0.3rem 0.7rem; font-size: 0.85rem; }
-.num { text-align: right; font-variant-numeric: tabular-nums; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: var(--muted); }
 .mono { font-family: var(--pico-font-family-monospace); font-size: 0.85em; word-break: break-all; }
+/* Values that must not break inside: invoice numbers, short addresses, dates, UENs. Wide tables scroll in
+   their .overflow-auto box instead. Long hashes keep .mono alone, so they can break. */
+.nowrap, .nowrap .mono { white-space: nowrap; word-break: normal; }
 .empty { color: var(--muted); font-style: italic; }
 
 .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; }
@@ -72,20 +101,31 @@ table.data td, table.data th { vertical-align: middle; }
 .timeline li { border-left: 3px solid var(--pico-muted-border-color); padding: 0.2rem 0 0.8rem 1rem; list-style: none; }
 
 #toasts { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 50; max-width: 22rem; }
+/* The development test wallet's box (dev-wallet.js) sits in the bottom-left corner and sets its height. */
+body.has-dev-wallet { padding-bottom: calc(var(--dev-wallet-height, 2.5rem) + 1rem); }
+body.has-dev-wallet #toasts { bottom: calc(var(--dev-wallet-height, 2.5rem) + 1rem); }
 .toast {
+  display: flex; gap: 0.5rem; align-items: flex-start;
   background: #101828; color: #fff; padding: 0.6rem 0.9rem; border-radius: 8px; cursor: pointer;
   box-shadow: 0 6px 24px rgba(16, 24, 40, 0.25); font-size: 0.85rem;
 }
-.toast.in-dialog { margin-top: 0.75rem; box-shadow: none; }
+.toast > span { flex: 1; }
+.toast .toast-close {
+  width: auto; margin: 0; padding: 0 0.3rem; border: 0; background: transparent; box-shadow: none;
+  color: inherit; font-size: 1rem; line-height: 1.2;
+}
+.toast .toast-close:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.dialog-toasts { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; }
+.dialog-toasts:empty { display: none; }
+.toast.in-dialog { box-shadow: none; }
 .form-error { color: var(--bad); font-size: 0.9rem; min-height: 1.2em; margin: 0.25rem 0 0.75rem; }
 #list-preview { min-height: 4.8em; }
 dialog footer.actions { justify-content: flex-end; }
 dialog footer.actions button { width: auto; margin: 0; }
 .section-actions { margin-bottom: 1.5rem; }
 .toast.ok { background: var(--ok); }
+.toast.warn { background: var(--warn); }
 .toast.error { background: var(--bad); }
 .toast a { color: #fff; text-decoration: underline; white-space: nowrap; }
 
 dialog article { max-width: 36rem; }
-.inline-form { display: flex; gap: 0.5rem; align-items: center; }
-.inline-form input { margin: 0; max-width: 9rem; }

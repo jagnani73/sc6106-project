@@ -14,18 +14,59 @@ App.start(async () => {
     root.innerHTML = '<article>Deploy the contracts and add deployments/sepolia.json first. See docs/deployment.md.</article>';
     return;
   }
-  await App.connect();
   const { registry, market } = App.state.contracts;
 
   // ---------------------------------------------------------------- deployment checks and settings
+
+  const SYNC_ACTIONS = '<div class="section-actions"><button id="force-sync" class="secondary outline">Sync events now</button></div>';
+
+  function bindSync() {
+    const syncBtn = document.getElementById('force-sync');
+    syncBtn.onclick = () => App.action(syncBtn, async () => {
+      const r = await App.api('/sync', { method: 'POST', body: { force: true } });
+      const events = `${r.applied} new ${r.applied === 1 ? 'event' : 'events'}`;
+      if (r.behind > 0) {
+        // One sync scans a limited number of blocks. The rest waits for the next sync.
+        App.toast(`Synced to block ${r.lastBlock} (${events}). ${r.behind} more ${r.behind === 1 ? 'block is' : 'blocks are'} `
+          + 'left to scan. Click "Sync events now" again.', 'warn');
+      } else {
+        // The scan stays below the head; transactions sent from this app are indexed at once anyway.
+        const waiting = r.latestBlock - r.safeBlock;
+        App.toast(`The index is up to date to block ${r.lastBlock} (${events}).`
+          + (waiting > 0 ? ` Blocks after ${r.safeBlock} wait for ${waiting} confirmations before they are indexed.` : ''), 'ok');
+      }
+      await loadAll();
+    });
+  }
+
+  // The checks and settings are contract reads. They never open a wallet window: when the wallet is not ready
+  // (locked, or on another network), a button asks for it.
+  async function loadChain() {
+    if (await App.readContracts()) {
+      await Promise.all([loadChecks(), loadSettings()]);
+      return;
+    }
+    const checks = document.getElementById('checks');
+    const settings = document.getElementById('settings');
+    checks.innerHTML = `<article>Connect your wallet on ${e(config.networkName)} to see the deployment checks and the market settings.
+      <div class="actions"><button type="button" id="chain-connect">Connect wallet</button></div></article>${SYNC_ACTIONS}`;
+    settings.innerHTML = '<p class="muted">Connect your wallet above to see the market settings.</p>';
+    [checks, settings].forEach((el) => el.removeAttribute('aria-busy'));
+    bindSync();
+    const connectBtn = document.getElementById('chain-connect');
+    connectBtn.onclick = () => App.action(connectBtn, async () => {
+      await App.wallet();
+      await loadChain();
+    });
+  }
 
   async function loadChecks() {
     const [linkedMarket, verifierRole, adminRole] = await Promise.all([
       registry.methods.market().call(), registry.methods.VERIFIER_ROLE().call(), market.methods.DEFAULT_ADMIN_ROLE().call(),
     ]);
     const [iAmVerifier, iAmMarketAdmin] = await Promise.all([
-      registry.methods.hasRole(verifierRole, App.state.account).call(),
-      market.methods.hasRole(adminRole, App.state.account).call(),
+      registry.methods.hasRole(verifierRole, me.wallet).call(),
+      market.methods.hasRole(adminRole, me.wallet).call(),
     ]);
     const unset = /^0x0{40}$/i.test(linkedMarket);
     const marketLinked = linkedMarket.toLowerCase() === market.options.address.toLowerCase();
@@ -37,14 +78,14 @@ App.start(async () => {
     document.getElementById('checks').innerHTML = `
       <div class="overflow-auto"><table class="data"><tbody>
         <tr><td>Registry is linked to this market contract</td><td>${tick(marketLinked)}</td><td>${marketAction}</td></tr>
-        <tr><td>Connected wallet has VERIFIER_ROLE</td><td>${tick(iAmVerifier)}</td><td></td></tr>
-        <tr><td>Connected wallet is market admin</td><td>${tick(iAmMarketAdmin)}</td><td></td></tr>
+        <tr><td>Signed-in wallet has VERIFIER_ROLE</td><td>${tick(iAmVerifier)}</td><td></td></tr>
+        <tr><td>Signed-in wallet is market admin</td><td>${tick(iAmMarketAdmin)}</td><td></td></tr>
         <tr><td>Contracts</td><td colspan="2">
           Registry ${App.addressLink(config.contracts.InvoiceRegistry)} ·
           Market ${App.addressLink(config.contracts.InvoiceMarket)} ·
           tSGD ${App.addressLink(config.contracts.TestSGD)}</td></tr>
       </tbody></table></div>
-      <div class="section-actions"><button id="force-sync" class="secondary outline">Sync events now</button></div>`;
+      ${SYNC_ACTIONS}`;
     document.getElementById('checks').removeAttribute('aria-busy');
     const link = document.getElementById('set-market');
     if (link) {
@@ -53,21 +94,21 @@ App.start(async () => {
         await loadChecks();
       });
     }
-    const syncBtn = document.getElementById('force-sync');
-    syncBtn.onclick = () => App.action(syncBtn, async () => {
-      const r = await App.api('/sync', { method: 'POST', body: { force: true } });
-      // The scan stays a few blocks below the head; transactions sent from this app are indexed at once anyway.
-      const gap = r.latestBlock - r.lastBlock;
-      App.toast(`Synced to block ${r.lastBlock}. ${r.applied} new ${r.applied === 1 ? 'event' : 'events'}.`
-        + (gap > 0 ? ` The newest ${gap} ${gap === 1 ? 'block waits' : 'blocks wait'} for confirmations.` : ''), 'ok');
-      await loadAll();
-    });
+    bindSync();
+  }
+
+  // Seconds in hours, or in days from one day up, with at most 2 decimals.
+  function duration(seconds) {
+    const round = (v) => Number(v.toFixed(2)).toLocaleString('en-SG');
+    return seconds >= 86400 ? `${round(seconds / 86400)} ${seconds === 86400 ? 'day' : 'days'}`
+      : `${round(seconds / 3600)} ${seconds === 3600 ? 'hour' : 'hours'}`;
   }
 
   async function loadSettings() {
     const [feeBps, treasury, grace, paused] = await Promise.all([
       market.methods.feeBps().call(), market.methods.treasury().call(), market.methods.gracePeriod().call(), market.methods.paused().call(),
     ]);
+    const graceSeconds = Number(grace);
     const el = document.getElementById('settings');
     el.innerHTML = `
       <form id="fee-form" class="grid">
@@ -76,7 +117,8 @@ App.start(async () => {
         <label>&nbsp;<button type="submit">Update fee</button></label>
       </form>
       <form id="grace-form" class="grid">
-        <label>Grace period before default, for new listings (hours, 720 at most) <input name="hours" type="text" inputmode="decimal" value="${Number(grace) / 3600}"></label>
+        <label>Grace period before default, for new listings (hours, 720 at most). Now ${duration(graceSeconds)}.
+          <input name="hours" type="text" inputmode="decimal" value="${Number((graceSeconds / 3600).toFixed(2))}"></label>
         <label>&nbsp;<button type="submit">Update grace period</button></label>
         <label>Market is ${paused ? '<strong>paused</strong>' : 'open'}
           <button type="button" id="pause-btn" class="${paused ? '' : 'secondary'}">${paused ? 'Unpause' : 'Pause new listings and funding'}</button></label>
@@ -92,9 +134,9 @@ App.start(async () => {
         if (raw === '' || !Number.isInteger(fee) || fee < 0 || fee > 500) {
           throw new Error('Enter the fee as a whole number of basis points from 0 to 500 (100 bps = 1%).');
         }
-        const treasury = f.treasury.value.trim();
-        if (!new Web3().utils.isAddress(treasury)) throw new Error('Enter a valid treasury wallet address (0x followed by 40 hex characters).');
-        await App.send('Update fee', market.methods.setFee(fee, treasury));
+        const treasuryWallet = f.treasury.value.trim();
+        if (!new Web3().utils.isAddress(treasuryWallet)) throw new Error('Enter a valid treasury wallet address (0x followed by 40 hex characters).');
+        await App.send('Update fee', market.methods.setFee(fee, treasuryWallet));
         await loadSettings();
       });
     };
@@ -142,11 +184,11 @@ App.start(async () => {
     pending.forEach((c) => { claims[c.uenHash] = (claims[c.uenHash] || 0) + 1; });
     const pendingRows = document.getElementById('pending-rows');
     const role = (c) => (c.financier ? '<span class="badge listed">financier</span>' : '<span class="badge">business</span>');
-    pendingRows.innerHTML = pending.length ? pending.map((c, i) => `<tr>
+    pendingRows.innerHTML = pending.length ? pending.map((c, i) => `<tr data-key="${e(c.wallet)}">
         <td>${e(c.name)}<br>${role(c)} <small class="muted">requested</small></td>
-        <td class="mono">${e(c.uen)}${claims[c.uenHash] > 1 ? '<br><span class="badge rejected">claimed by several wallets</span>' : ''}</td>
+        <td class="mono nowrap">${e(c.uen)}${claims[c.uenHash] > 1 ? '<br><span class="badge rejected">claimed by several wallets</span>' : ''}</td>
         <td>${e(c.email)}</td>
-        <td>${App.addressLink(c.wallet)}</td><td>${App.date(c.appliedAt)}</td>
+        <td class="nowrap">${App.addressLink(c.wallet)}</td><td class="nowrap">${App.date(c.appliedAt)}</td>
         <td><div class="actions"><button data-i="${i}" data-kind="verify">Verify on-chain</button>
           <button class="secondary outline" data-i="${i}" data-kind="reject">Reject</button></div></td></tr>`).join('')
       : '<tr><td colspan="6" class="empty">No pending applications.</td></tr>';
@@ -172,8 +214,8 @@ App.start(async () => {
     });
 
     const companyRows = document.getElementById('company-rows');
-    companyRows.innerHTML = others.length ? others.map((c, i) => `<tr>
-        <td>${e(c.name)}<br>${role(c)}</td><td class="mono">${e(c.uen || '–')}</td><td>${App.addressLink(c.wallet)}</td><td>${App.badge(c.status)}</td>
+    companyRows.innerHTML = others.length ? others.map((c, i) => `<tr data-key="${e(c.wallet)}">
+        <td>${e(c.name)}<br>${role(c)}</td><td class="mono nowrap">${e(c.uen || '–')}</td><td class="nowrap">${App.addressLink(c.wallet)}</td><td>${App.badge(c.status)}</td>
         <td><div class="actions">
           <button class="secondary outline" data-i="${i}" data-kind="status">${c.status === 'verified' ? 'Suspend' : 'Restore'}</button>
           <button class="secondary outline" data-i="${i}" data-kind="role">${c.financier ? 'Remove financier role' : 'Make financier'}</button>
@@ -203,7 +245,7 @@ App.start(async () => {
     // Rejected applications, with the reason, so a verifier can see what happened to each one.
     const rejected = companies.filter((c) => c.status === 'rejected');
     document.getElementById('rejected-rows').innerHTML = rejected.length ? rejected.map((c) => `<tr>
-        <td>${e(c.name)}</td><td class="mono">${e(c.uen || '–')}</td><td>${App.addressLink(c.wallet)}</td>
+        <td>${e(c.name)}</td><td class="mono nowrap">${e(c.uen || '–')}</td><td class="nowrap">${App.addressLink(c.wallet)}</td>
         <td>${e(c.reviewNote || '–')}</td></tr>`).join('')
       : '<tr><td colspan="4" class="empty">No rejected applications.</td></tr>';
   }
@@ -213,12 +255,12 @@ App.start(async () => {
     document.getElementById('invoice-rows').innerHTML = invoices.length ? invoices.map((inv) => `<tr>
         <td><a href="${App.invoiceUrl(inv)}">${inv.tokenId ? `#${inv.tokenId}` : 'draft'}</a></td>
         <td>${App.party(inv.supplier)}</td><td>${App.party(inv.buyer)}</td>
-        <td class="num">${App.money(inv.faceValue)}</td><td>${App.date(inv.dueAt)}</td><td>${App.badge(inv.status)}</td></tr>`).join('')
+        <td class="num">${App.money(inv.faceValue)}</td><td class="nowrap">${App.date(inv.dueAt)}</td><td>${App.badge(inv.status)}</td></tr>`).join('')
       : '<tr><td colspan="6" class="empty">No invoices yet.</td></tr>';
   }
 
   async function loadAll() {
-    await Promise.all([loadChecks(), loadSettings(), loadCompanies(), loadInvoices()]);
+    await Promise.all([loadChain(), loadCompanies(), loadInvoices()]);
   }
 
   await loadAll();

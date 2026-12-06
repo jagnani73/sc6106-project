@@ -13,7 +13,7 @@
         <label>Invoice number <input name="invoiceNumber" required maxlength="64" placeholder="e.g. INV-2026-0042"></label>
       </div>
       <div class="grid">
-        <label>Face value (tSGD) <input name="faceValue" type="number" min="0.01" step="0.01" required></label>
+        <label>Face value (tSGD) <input name="faceValue" type="number" min="1" step="0.01" required></label>
         <label>Issue date <input name="issueDate" type="date" required></label>
         <label>Due date <input name="dueDate" type="date" required></label>
       </div>
@@ -34,13 +34,13 @@
   </div>
 </div>
 
-<dialog id="list-dialog">
+<dialog id="list-dialog" aria-labelledby="list-title">
   <article>
-    <header><h3>List invoice for financing</h3></header>
+    <header><h3 id="list-title">List invoice for financing</h3></header>
     <form id="list-form">
       <p id="list-summary"></p>
       <label>Ask price (tSGD) <input name="ask" type="number" min="0.01" step="0.01" required></label>
-      <p id="list-preview" class="muted"></p>
+      <p id="list-preview" class="muted" aria-live="polite"></p>
       <footer class="actions">
         <button type="button" class="secondary" id="list-cancel">Close</button>
         <button type="submit">List on the market</button>

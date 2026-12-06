@@ -27,7 +27,7 @@ App.start(async () => {
     const a = ev.args;
     switch (ev.name) {
       case 'InvoiceCreated': return `Registered for ${amount(a.faceValue)}, due ${when(a.dueDate)}.`;
-      case 'InvoiceStatusChanged': return `Status changed to <strong>${e(['none', 'pending', 'confirmed', 'rejected', 'cancelled', 'listed', 'funded', 'repaid', 'defaulted'][a.to])}</strong>.`;
+      case 'InvoiceStatusChanged': return `Status changed to <strong>${e(App.STATUSES[a.to])}</strong>.`;
       case 'Transfer': return a.from === '0x0000000000000000000000000000000000000000'
         ? `Token minted to ${who(a.to)}.` : `Token moved from ${who(a.from)} to ${who(a.to)}.`;
       case 'InvoiceListed': return `Listed at an ask price of ${amount(a.askPrice)}.`;
@@ -40,6 +40,7 @@ App.start(async () => {
   };
 
   const row = (label, value) => `<tr><th scope="row">${label}</th><td>${value}</td></tr>`;
+  const now = await App.chainNow(); // a listed invoice's yield runs from chain time to the due date
   root.innerHTML = `
     <hgroup>
       <h1>Invoice ${inv.tokenId ? `#${inv.tokenId}` : '(draft)'} ${App.badge(inv.status)}</h1>
@@ -55,7 +56,7 @@ App.start(async () => {
           ${row('Face value', App.money(inv.faceValue))}
           ${row('Ask price', App.money(inv.askPrice))}
           ${row('Discount', App.pct(inv.discountPct))}
-          ${row('Yield (APR)', App.pct(inv.yieldApr))}
+          ${row('Yield (APR)', App.apr(App.yieldApr(inv, now)))}
           ${row('Issue date', App.date(inv.issueDate))}
           ${row('Due', App.dateTime(inv.dueAt))}
         </tbody></table>
@@ -73,7 +74,7 @@ App.start(async () => {
           ${inv.hasDocument ? `<a role="button" class="secondary outline" href="/api/invoices/${inv.id}/document" target="_blank" rel="noopener">Open document</a>
           <button id="verify-doc" class="secondary">Verify document against the chain</button>` : ''}
         </div>
-        <p id="verify-result"></p>
+        <p id="verify-result" aria-live="polite"></p>
       </article>
     </div>
     <h2>Timeline</h2>
@@ -85,21 +86,28 @@ App.start(async () => {
 
   const verifyBtn = document.getElementById('verify-doc');
   if (!verifyBtn) return;
+  const out = document.getElementById('verify-result');
   verifyBtn.onclick = () => App.action(verifyBtn, async () => {
-    const bytes = new Uint8Array(await (await fetch(`/api/invoices/${inv.id}/document`)).arrayBuffer());
-    const localHash = new Web3().utils.keccak256(bytes).toLowerCase();
+    const res = await fetch(`/api/invoices/${inv.id}/document`, { credentials: 'same-origin' });
+    if (!res.ok) {
+      // An error body, such as the 404 a financier gets once another financier funds the invoice, is not the
+      // document. Hashing it would report a false mismatch.
+      const data = (res.headers.get('content-type') || '').includes('json') ? await res.json().catch(() => null) : null;
+      throw new Error(`The document could not be loaded, so it was not checked. ${(data && data.error) || `Request failed (${res.status}).`}`);
+    }
+    const localHash = new Web3().utils.keccak256(new Uint8Array(await res.arrayBuffer())).toLowerCase();
     let chainHash = null;
     let source = '';
-    if (inv.tokenId && App.state.config.configured && App.hasWallet()) {
-      await App.connect();
-      chainHash = (await App.state.contracts.registry.methods.getInvoice(inv.tokenId).call()).docHash.toLowerCase();
+    // A live read needs the wallet on the right network. Otherwise the indexed event serves, with no wallet window.
+    const contracts = inv.tokenId ? await App.readContracts() : null;
+    if (contracts) {
+      chainHash = (await contracts.registry.methods.getInvoice(inv.tokenId).call()).docHash.toLowerCase();
       source = 'read live from the registry contract';
     } else {
       const created = inv.events.find((ev) => ev.name === 'InvoiceCreated');
       chainHash = created ? created.args.docHash.toLowerCase() : null;
       source = 'from the InvoiceCreated event';
     }
-    const out = document.getElementById('verify-result');
     if (!chainHash) {
       out.textContent = 'This invoice is not on-chain yet.';
     } else if (chainHash === localHash) {
@@ -107,5 +115,5 @@ App.start(async () => {
     } else {
       out.innerHTML = `<span class="badge rejected">mismatch</span> The document hashes to ${e(localHash)}, but the chain holds ${e(chainHash)}.`;
     }
-  });
+  }, out);
 });

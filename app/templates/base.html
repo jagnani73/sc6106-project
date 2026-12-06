@@ -25,6 +25,7 @@
         </ul>
       </nav>
       <div id="network-banner" class="banner" hidden></div>
+      <div id="wallet-banner" class="banner error" aria-live="polite" hidden></div>
     </header>
 
     <main class="container">
@@ -33,7 +34,7 @@
 
     <div id="toasts" aria-live="polite"></div>
 
-    <dialog id="confirm-dialog">
+    <dialog id="confirm-dialog" aria-labelledby="confirm-message">
       <article>
         <p id="confirm-message"></p>
         <footer class="actions">

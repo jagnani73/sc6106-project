@@ -1,13 +1,23 @@
-// Shared helpers for every page: API calls, MetaMask connection, wallet sign-in, contract calls,
+// Shared helpers for every page: API calls, wallet connection, wallet sign-in, contract calls,
 // readable revert messages and formatting. Pages call App.start(onReady).
 /* global Web3 */
 const App = (() => {
-  const state = { config: null, me: null, web3: null, account: null, contracts: {}, abis: {}, errorSelectors: {} };
+  const state = {
+    config: null, me: null, web3: null, account: null, contracts: {}, abis: {}, errorSelectors: {},
+    signingIn: false, switching: false, busy: 0, reloadPending: false, lastRow: null, refresh: null,
+  };
+  // Invoices fall due at 23:59:59 Singapore time, so every date and time shows in that zone.
+  const TIME_ZONE = 'Asia/Singapore';
+  const NO_WALLET = 'MetaMask is not installed. Install it from metamask.io, then reload this page.';
+  // InvoiceRegistry.Status, in enum order.
+  const STATUSES = ['none', 'pending', 'confirmed', 'rejected', 'cancelled', 'listed', 'funded', 'repaid', 'defaulted'];
+  const CENT = 10n ** 16n; // 0.01 tSGD in wei
 
   const FRIENDLY_ERRORS = {
     DuplicateInvoice: 'This invoice number already backs a live invoice. It cannot be financed twice.',
     DuplicateDocument: 'This document already backs a live invoice. It cannot be financed twice.',
-    NotActiveCompany: 'This wallet is not a verified, active company.',
+    NotActiveCompany: 'Your wallet is not a verified, active company. Contact the verifier.',
+    NotFinancier: 'Your company does not have the financier role. Ask the verifier for it.',
     InvalidStatus: 'The invoice is not in the right state for this action. Refresh the page.',
     InvoiceNotFound: 'No invoice exists with this token id.',
     NotBuyer: 'Only the buyer named on the invoice can do this.',
@@ -52,13 +62,16 @@ const App = (() => {
 
   // ---------------------------------------------------------------- setup
 
+  // Builds the contract objects without any wallet request. Reads go through the wallet's node, so pages
+  // get them from readContracts(), which first checks the network.
   async function loadConfig() {
     state.config = await api('/config');
+    state.web3 = new Web3(provider());
     if (!state.config.configured) return;
     const names = ['TestSGD', 'InvoiceRegistry', 'InvoiceMarket'];
     const abis = await Promise.all(names.map((n) => fetch(`${state.config.abiBase}${n}.json`).then((r) => r.json())));
     names.forEach((n, i) => { state.abis[n] = abis[i]; });
-    const coder = new Web3().eth.abi;
+    const coder = state.web3.eth.abi;
     for (const abi of abis) {
       for (const item of abi) {
         if (item.type !== 'error') continue;
@@ -66,6 +79,10 @@ const App = (() => {
         state.errorSelectors[coder.encodeFunctionSignature(signature).toLowerCase()] = item.name;
       }
     }
+    const c = state.config.contracts;
+    state.contracts.token = new state.web3.eth.Contract(state.abis.TestSGD, c.TestSGD);
+    state.contracts.registry = new state.web3.eth.Contract(state.abis.InvoiceRegistry, c.InvoiceRegistry);
+    state.contracts.market = new state.web3.eth.Contract(state.abis.InvoiceMarket, c.InvoiceMarket);
   }
 
   async function loadMe() {
@@ -87,38 +104,123 @@ const App = (() => {
     return Boolean(provider());
   }
 
-  // `preferred`: the account to act as (used at sign-in). Once signed in, the app acts only as the signed-in
-  // wallet: if the wallet no longer offers that account, it refuses, so nothing is ever sent from another
-  // account (for example a supplier's invoice registered by whichever account MetaMask has selected).
+  // ---------------------------------------------------------------- wallet
+
+  function wrongAccountMessage(signedIn) {
+    return `Your wallet is on a different account from the one you signed in with (${short(signedIn)}). `
+      + 'Switch back to that account, or sign out and sign in again.';
+  }
+
+  async function onRightChain() {
+    return BigInt(await provider().request({ method: 'eth_chainId' })) === BigInt(state.config.chainId);
+  }
+
+  // Asks the wallet for its accounts and switches it to the app's network. A wallet window may open, so call
+  // it only from a user action. `preferred`: the account to act as (used at sign-in). Once signed in, the app
+  // acts only as the signed-in wallet: if the wallet no longer offers that account, it refuses, so nothing is
+  // ever sent from another account.
   async function connect(preferred) {
-    if (!state.config.configured) throw new Error('The contracts are not deployed yet.');
-    if (!hasWallet()) throw new Error('MetaMask is not installed. Install it from metamask.io, then reload this page.');
-    state.web3 = state.web3 || new Web3(provider());
+    if (!hasWallet()) throw new Error(NO_WALLET);
     const accounts = (await provider().request({ method: 'eth_requestAccounts' })).map((a) => a.toLowerCase());
     const signedIn = state.me && state.me.wallet;
     if (signedIn && !accounts.includes(signedIn)) {
       state.account = null;
-      throw new Error(`Your wallet is on a different account from the one you signed in with (${short(signedIn)}). `
-        + 'Switch back to that account, or sign out and sign in again.');
+      throw new Error(wrongAccountMessage(signedIn));
     }
     state.account = signedIn || (preferred && accounts.includes(preferred) ? preferred : accounts[0]);
     await ensureChain();
-    const c = state.config.contracts;
-    state.contracts.token = new state.web3.eth.Contract(state.abis.TestSGD, c.TestSGD);
-    state.contracts.registry = new state.web3.eth.Contract(state.abis.InvoiceRegistry, c.InvoiceRegistry);
-    state.contracts.market = new state.web3.eth.Contract(state.abis.InvoiceMarket, c.InvoiceMarket);
     return state.account;
   }
 
-  async function ensureChain() {
-    const want = state.config.chainIdHex.toLowerCase();
-    const current = (await provider().request({ method: 'eth_chainId' })).toLowerCase();
-    if (current === want) return;
+  async function requestSwitch() {
     try {
-      await provider().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: want }] });
+      await provider().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: state.config.chainIdHex }] });
     } catch (err) {
       throw new Error(`Switch your wallet to ${state.config.networkName} (chain id ${state.config.chainId}).`);
     }
+  }
+
+  async function ensureChain() {
+    if (await onRightChain()) return;
+    state.switching = true; // the chainChanged handler must not reload the page for a switch the app asked for
+    try {
+      await requestSwitch();
+    } catch (err) {
+      state.switching = false;
+      throw err;
+    }
+  }
+
+  // For contract actions, from a user action. Needs the contracts, the wallet on the signed-in account and the
+  // right network, and a session that still belongs to that wallet: another tab may have signed in as another.
+  async function wallet() {
+    if (!state.config.configured) throw new Error('The contracts are not deployed yet.');
+    if (!state.me) throw new Error('Connect your wallet and sign in first.');
+    const account = await connect();
+    await checkSession();
+    return account;
+  }
+
+  async function checkSession() {
+    let me;
+    try {
+      me = await api('/me');
+    } catch (err) {
+      if (err.status === 401) throw new Error('Your sign-in has expired. Reload the page and sign in again.');
+      throw err;
+    }
+    if (me.wallet !== state.me.wallet) {
+      throw new Error(`This browser is now signed in as ${short(me.wallet)}, probably from another tab. `
+        + 'Reload the page before you continue.');
+    }
+  }
+
+  // The contracts for page reads, or null when they cannot be read without a wallet window: no wallet, no
+  // deployment, or a wallet on another network (its node would answer for the wrong chain).
+  async function readContracts() {
+    if (!state.config.configured || !hasWallet()) return null;
+    try {
+      return (await onRightChain()) ? state.contracts : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  let clock = null; // a promise of { block, readAt }: the latest block's timestamp and when it was read
+
+  async function readClock() {
+    if (!(await readContracts())) return null;
+    try {
+      return { block: Number((await state.web3.eth.getBlock('latest')).timestamp), readAt: Date.now() };
+    } catch (err) {
+      return null;
+    }
+  }
+
+  // Seconds on the chain's clock, which the contracts use for due dates and defaults: the latest block's
+  // timestamp plus the time since it was read. Read once per page load and again after each transaction. A local
+  // test chain can run ahead of the browser clock (evm_increaseTime). Falls back to the browser clock when the
+  // chain cannot be read.
+  async function chainNow() {
+    clock = clock || readClock();
+    const read = await clock;
+    return read ? read.block + (Date.now() - read.readAt) / 1000 : Date.now() / 1000;
+  }
+
+  let pausedRead = null;
+
+  // Whether the market is paused, read once per page load. Null when the chain cannot be read.
+  function marketPaused() {
+    pausedRead = pausedRead || (async () => {
+      const contracts = await readContracts();
+      if (!contracts) return null;
+      try {
+        return Boolean(await contracts.market.methods.paused().call());
+      } catch (err) {
+        return null;
+      }
+    })();
+    return pausedRead;
   }
 
   // Opens MetaMask's account picker. Without it, MetaMask only returns the account already connected to this
@@ -141,9 +243,11 @@ const App = (() => {
     }
   }
 
+  // Needs a wallet but not the contracts, so companies can sign in and apply before the deployment.
   async function signIn() {
-    if (!hasWallet()) throw new Error('MetaMask is not installed. Install it from metamask.io, then reload this page.');
-    // The account picker makes MetaMask emit accountsChanged; the handler in start() must not reload mid sign-in.
+    if (!hasWallet()) throw new Error(NO_WALLET);
+    // The account picker and the network switch make MetaMask emit accountsChanged and chainChanged. The
+    // handlers in watchWallet() must not reload the page in the middle of sign-in.
     state.signingIn = true;
     try {
       const account = await connect(await pickAccount());
@@ -160,30 +264,126 @@ const App = (() => {
   }
 
   async function signOut() {
+    if (state.busy) {
+      toast('Wait until the current action finishes, then sign out.', 'error');
+      return;
+    }
     await api('/auth/logout', { method: 'POST', body: {} });
     state.me = null;
     window.location.reload();
   }
 
-  // ---------------------------------------------------------------- transactions
-
-  function errorName(err, depth = 0) {
-    if (!err || depth > 6) return null;
-    if (err.errorName) return err.errorName;
-    if (err.customErrorName) return err.customErrorName;
-    const data = typeof err.data === 'string' ? err.data : (err.data && typeof err.data.data === 'string' ? err.data.data : null);
-    if (data && data.length >= 10) {
-      const name = state.errorSelectors[data.slice(0, 10).toLowerCase()];
-      if (name) return name;
+  // Holds back page reloads while fn runs, so a reload never cuts off a transaction or its report to the server.
+  async function holdReloads(fn) {
+    state.busy += 1;
+    try {
+      return await fn();
+    } finally {
+      state.busy -= 1;
+      if (!state.busy && state.reloadPending) window.location.reload();
     }
-    return errorName(err.cause || err.innerError || err.error, depth + 1);
   }
 
-  function explain(err) {
+  function reloadWhenIdle(reason) {
+    if (!state.busy) {
+      window.location.reload();
+      return;
+    }
+    if (!state.reloadPending) toast(`${reason} The page reloads when the current action finishes.`);
+    state.reloadPending = true;
+  }
+
+  function watchWallet() {
+    if (!hasWallet() || !provider().on) return;
+    // MetaMask sends an empty list when it locks itself: ignore it. On a real account change, update the warning
+    // in place. A reload would throw away a half-filled form.
+    provider().on('accountsChanged', (accounts) => {
+      if (state.signingIn || !accounts || !accounts.length) return;
+      checkWallet();
+    });
+    provider().on('chainChanged', (chainId) => {
+      if (state.signingIn) return;
+      if (state.switching && BigInt(chainId) === BigInt(state.config.chainId)) {
+        state.switching = false; // the switch this app asked for: the action carries on
+        clock = null; // reads made on the other network are not valid here
+        pausedRead = null;
+        checkWallet();
+        return;
+      }
+      reloadWhenIdle('The wallet changed network.');
+    });
+  }
+
+  // Header check of the wallet's network and account. It uses only requests that never open a wallet window
+  // (eth_chainId, eth_accounts), so a locked wallet or an ignored pop-up cannot hold up the page.
+  async function checkWallet() {
+    if (!state.me || !hasWallet()) return;
+    try {
+      const [rightChain, accounts] = await Promise.all([
+        onRightChain(),
+        provider().request({ method: 'eth_accounts' }),
+      ]);
+      const notes = [];
+      if (!rightChain) {
+        notes.push(`Your wallet is on another network. <button type="button" id="switch-chain" class="secondary outline">`
+          + `Switch to ${escape(state.config.networkName)}</button>`);
+      }
+      // An empty list means a locked or disconnected wallet. The next transaction button asks to unlock it.
+      const list = accounts.map((a) => a.toLowerCase());
+      if (list.length && !list.includes(state.me.wallet)) notes.push(escape(wrongAccountMessage(state.me.wallet)));
+      walletBanner(notes.join(' '));
+      const switchBtn = document.getElementById('switch-chain');
+      // After this switch the chainChanged handler reloads the page, so on-chain figures load from the right chain.
+      if (switchBtn) switchBtn.onclick = () => action(switchBtn, requestSwitch);
+      await refreshBalance();
+    } catch (err) {
+      walletBanner(escape(explain(err)));
+    }
+  }
+
+  // ---------------------------------------------------------------- transactions
+
+  // The custom error of a revert: its name, raw data and, when web3 decoded them, its arguments.
+  function revertInfo(err, depth = 0) {
+    if (!err || depth > 6) return null;
+    const data = typeof err.data === 'string' ? err.data : (err.data && typeof err.data.data === 'string' ? err.data.data : null);
+    const fromData = data && data.length >= 10 ? state.errorSelectors[data.slice(0, 10).toLowerCase()] : null;
+    const name = err.errorName || err.customErrorName || fromData;
+    if (name) return { name, data, args: err.errorArgs };
+    return revertInfo(err.cause || err.innerError || err.error, depth + 1);
+  }
+
+  // The first argument of a custom error, as web3 decoded it or as the first 32-byte word of the raw data.
+  function firstArg(info, name) {
+    const arg = info.args && (info.args[name] ?? info.args[0]);
+    if (arg !== undefined && arg !== null) return arg;
+    return info.data && info.data.length >= 74 ? `0x${info.data.slice(10, 74)}` : null;
+  }
+
+  // `messages`: friendlier texts for errors whose cause depends on the call, by error name.
+  function explain(err, messages = {}) {
     const message = (err && err.message) || String(err);
     if ((err && err.code === 4001) || /user (denied|rejected)/i.test(message)) return 'You rejected the request in your wallet.';
-    const name = errorName(err);
-    if (name) return FRIENDLY_ERRORS[name] || `The contract rejected the call (${name}).`;
+    const info = revertInfo(err);
+    if (info) {
+      // NotActiveCompany names the company that failed the check. It is often the other party, not this wallet.
+      const arg = info.name === 'NotActiveCompany' ? firstArg(info, 'account') : null;
+      const account = arg ? `0x${String(arg).slice(-40)}`.toLowerCase() : null;
+      const self = state.account || (state.me && state.me.wallet);
+      if (account && self && account !== self) {
+        return `The company with wallet ${short(account)} on this invoice is suspended or not verified. `
+          + 'This action is blocked until the verifier restores that company.';
+      }
+      if (info.name === 'InvalidStatus') {
+        const current = firstArg(info, 'current');
+        const status = current === null ? null : STATUSES[Number(BigInt(current))];
+        if (status) {
+          return `This invoice is already ${status} on-chain, so this action no longer applies. The list reloads now. `
+            + 'The change shows once the server has indexed it.';
+        }
+      }
+      return messages[info.name] || FRIENDLY_ERRORS[info.name] || `The contract rejected the call (${info.name}).`;
+    }
     if ((err && err.name === 'TransactionRevertedWithoutReasonError') || /reverted by the EVM/i.test(message)) {
       return 'The transaction reverted on-chain. Refresh the page and try again.';
     }
@@ -192,53 +392,105 @@ const App = (() => {
     return message.length > 200 ? `${message.slice(0, 200)}…` : message;
   }
 
-  // Simulates the call first so a revert shows a clear reason before the wallet opens. Sets the gas limit
-  // itself (estimate + 20%), because a wallet or node that does not estimate falls back to a small default.
-  async function send(label, method) {
-    const from = await connect(); // re-checked on every send: refuses if the wallet left the signed-in account
-    let gas;
-    try {
-      await method.call({ from });
-      gas = (BigInt(await method.estimateGas({ from })) * 12n) / 10n;
-    } catch (err) {
-      throw new Error(explain(err));
+  // A simulation failure as a readable error. InvalidStatus means the chain is ahead of this page, for example
+  // after a change made outside the app: ask the server to index new events, and mark the error so that
+  // action() reloads the page's list (see onRefresh).
+  async function simulationError(err, messages) {
+    const failure = new Error(explain(err, messages));
+    const info = revertInfo(err);
+    if (info && info.name === 'InvalidStatus') {
+      failure.stale = true;
+      await api('/sync', { method: 'POST', body: {} }).catch(() => {});
     }
-    toast(`${label}: confirm in your wallet.`);
-    let receipt;
-    try {
-      receipt = await method.send({ from, gas: gas.toString() });
-    } catch (err) {
-      throw new Error(explain(err));
-    }
-    const hash = receipt.transactionHash;
-    toast(`${label}: confirmed in block ${receipt.blockNumber}.`, 'ok', hash);
-    await reportTx(hash);
-    return receipt;
+    return failure;
   }
 
+  // Simulates the call first so a revert shows a clear reason before the wallet opens. Sets the gas limit
+  // itself (estimate + 20%), because a wallet or node that does not estimate falls back to a small default.
+  // `messages`: see explain().
+  async function send(label, method, messages = {}) {
+    return holdReloads(async () => {
+      const from = await wallet(); // re-checked on every send: refuses if the wallet or the session changed
+      let gas;
+      try {
+        await method.call({ from });
+        gas = (BigInt(await method.estimateGas({ from })) * 12n) / 10n;
+      } catch (err) {
+        throw await simulationError(err, messages);
+      }
+      const prompt = toast(`${label}: confirm in your wallet.`, '', null, 0);
+      let receipt;
+      try {
+        receipt = await method.send({ from, gas: gas.toString() });
+      } catch (err) {
+        throw new Error(explain(err));
+      } finally {
+        prompt.remove();
+      }
+      clock = null; // the next chainNow() reads the new block
+      // The success message stays up while the server indexes the transaction, then a few seconds more.
+      const done = toast(`${label}: confirmed in block ${receipt.blockNumber}.`, 'ok', receipt.transactionHash, 0);
+      await reportTx(receipt.transactionHash);
+      dismissLater(done, 6000);
+      return receipt;
+    });
+  }
+
+  // Asks the server to index a mined transaction now. Never throws: the transaction is already on-chain, so a
+  // server problem must not look like a failed transaction. Retries while the server's node lags (202) or the
+  // server fails (5xx). Gives up on other errors, such as 401 after the session ends or 429.
   async function reportTx(txHash) {
+    let reason = '';
     for (let i = 0; i < 6; i += 1) {
-      const result = await api('/tx', { method: 'POST', body: { txHash } });
-      if (!result.pending) return result;
-      await new Promise((r) => setTimeout(r, 2500));
+      try {
+        const result = await api('/tx', { method: 'POST', body: { txHash } });
+        if (!(result && result.pending)) return result;
+      } catch (err) {
+        const retryable = err.status === undefined || err.status >= 500; // no status: the request did not get through
+        if (!retryable) {
+          if (err.status === 401) reason = ' Your sign-in has expired: sign in again to see it.';
+          break;
+        }
+      }
+      if (i < 5) await new Promise((r) => setTimeout(r, 2500));
     }
-    // The server's node can lag behind MetaMask's. The background sync picks the transaction up later.
-    toast('The transaction is on-chain, but the server has not indexed it yet. Refresh the page in a minute.');
+    toast('The transaction is on-chain, but the server has not indexed it yet. It appears after the next sync: '
+      + `refresh the page in a minute.${reason}`, 'warn');
     return null;
   }
 
-  // Approves exactly `amountWei` for the market when the current allowance is lower.
-  async function ensureAllowance(amountWei) {
-    const { token, market } = state.contracts;
-    const allowance = BigInt(await token.methods.allowance(state.account, market.options.address).call());
-    if (allowance >= BigInt(amountWei)) return;
-    await send('Approve tSGD', token.methods.approve(market.options.address, amountWei.toString()));
+  // A payment that needs a tSGD approval first (funding, repaying). Checks the balance and simulates the payment
+  // before the approval, so a payment that would fail (paused market, past due, suspended party) stops before
+  // the wallet asks for an approval that costs gas. Only the missing approval may fail the simulation. Then
+  // `review` (a plain-text summary of the payment) must be confirmed. Returns null if the user goes back.
+  async function sendPayment(label, method, amountWei, review) {
+    return holdReloads(async () => {
+      const from = await wallet();
+      const { token, market } = state.contracts;
+      const amount = BigInt(amountWei);
+      if (BigInt(await token.methods.balanceOf(from).call()) < amount) throw new Error(FRIENDLY_ERRORS.ERC20InsufficientBalance);
+      try {
+        await method.call({ from });
+      } catch (err) {
+        const info = revertInfo(err);
+        if (!info || info.name !== 'ERC20InsufficientAllowance') throw await simulationError(err);
+      }
+      if (!(await confirmAction(review, label))) return null;
+      const allowance = BigInt(await token.methods.allowance(from, market.options.address).call());
+      if (allowance < amount) await send('Approve tSGD', token.methods.approve(market.options.address, amount.toString()));
+      return send(label, method);
+    });
   }
 
   // ---------------------------------------------------------------- formatting
 
+  // Plain decimal amounts only. Input such as "1e3" would otherwise reach web3's parser and fail with an
+  // unclear error.
   function toWei(decimalString) {
-    return new Web3().utils.toWei(String(decimalString), 'ether');
+    let text = String(decimalString ?? '').trim();
+    if (text.startsWith('.')) text = `0${text}`;
+    if (!/^\d+(\.\d{1,18})?$/.test(text)) throw new Error('Enter the amount as a plain number, for example 1250.50.');
+    return new Web3().utils.toWei(text, 'ether');
   }
 
   function fromWei(wei) {
@@ -248,19 +500,77 @@ const App = (() => {
   function money(value) {
     if (value === null || value === undefined) return '–';
     const n = Number(value);
+    // Below one cent, 2 decimals would show 0.00: show the exact amount instead.
+    if (n !== 0 && Math.abs(n) < 0.01) {
+      try {
+        return exactMoney(toWei(String(value)));
+      } catch (err) {
+        // not a plain decimal: round as usual
+      }
+    }
     return `${n.toLocaleString('en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tSGD`;
+  }
+
+  // An exact amount from wei, with every significant decimal (at least 2), so that parts add up to the whole.
+  function exactMoney(wei) {
+    const value = BigInt(wei);
+    const unit = 10n ** 18n;
+    const abs = value < 0n ? -value : value;
+    const fraction = (abs % unit).toString().padStart(18, '0').replace(/0+$/, '').padEnd(2, '0');
+    return `${value < 0n ? '-' : ''}${(abs / unit).toLocaleString('en-SG')}.${fraction} tSGD`;
   }
 
   function pct(value) {
     return value === null || value === undefined ? '–' : `${Number(value).toFixed(2)}%`;
   }
 
-  function date(iso) {
-    return iso ? new Date(iso).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
+  // An annualised yield explodes for a very short term, so anything above 1,000% shows as "over 1,000%".
+  function apr(value) {
+    if (value === null || value === undefined) return '–';
+    return Number(value) > 1000 ? 'over 1,000%' : pct(value);
   }
 
-  function dateTime(iso) {
-    return iso ? new Date(iso).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' }) : '–';
+  // True once the chain clock (`now`, from chainNow) reaches the due date: the contracts then refuse to list
+  // or fund the invoice, and a repayment counts as late.
+  function pastDue(inv, now) {
+    return Date.parse(inv.dueAt) / 1000 <= now;
+  }
+
+  // Annualised yield of the ask price, in percent. A funded invoice keeps the server's figure, fixed at funding.
+  // Otherwise it runs from `now` (chain time) to the due date, and there is none once the invoice is past due.
+  function yieldApr(inv, now) {
+    if (inv.fundedAt || inv.askPrice === null || inv.askPrice === undefined) return inv.yieldApr;
+    const days = (Date.parse(inv.dueAt) / 1000 - now) / 86400;
+    if (days <= 0) return null;
+    const face = Number(inv.faceValue);
+    const ask = Number(inv.askPrice);
+    return ((face - ask) / ask) * (365 / Math.max(days, 1 / 24)) * 100;
+  }
+
+  // Why a party blocks listing and funding (the contracts need the supplier and the buyer active), from the
+  // company status in the invoice payload. For example "buyer suspended". Null when nothing blocks.
+  function inactiveParty(inv) {
+    for (const role of ['supplier', 'buyer']) {
+      const status = inv[role] && inv[role].status;
+      if (status && status !== 'verified') return `${role} ${status}`;
+    }
+    return null;
+  }
+
+  // A date-only string such as "2026-12-06" is a calendar date, not an instant: it shows as is, with no time
+  // zone shift. A timestamp shows as its date in Singapore time.
+  function date(value) {
+    if (!value) return '–';
+    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    const instant = parts ? new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]))) : new Date(value);
+    return instant.toLocaleDateString('en-SG', {
+      day: 'numeric', month: 'short', year: 'numeric', timeZone: parts ? 'UTC' : TIME_ZONE,
+    });
+  }
+
+  function dateTime(value) {
+    if (!value) return '–';
+    return `${new Date(value).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short', timeZone: TIME_ZONE })} SGT`;
   }
 
   function short(address) {
@@ -269,7 +579,8 @@ const App = (() => {
 
   function party(p) {
     if (!p) return '–';
-    return `${escape(p.name || 'Unregistered')} <span class="muted mono">${short(p.wallet)}</span>`;
+    const flag = p.status && p.status !== 'verified' ? ` ${badge(p.status)}` : '';
+    return `${escape(p.name || 'Unregistered')} <span class="muted mono nowrap">${short(p.wallet)}</span>${flag}`;
   }
 
   // Registered invoices are addressed by token id (the number users see); drafts by their database id.
@@ -299,20 +610,46 @@ const App = (() => {
     return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   }
 
-  // Short messages in the corner. While a modal dialog is open, they go inside it: anything outside a modal
-  // dialog sits behind its backdrop. Click a message to dismiss it.
-  function toast(message, kind = '', txHash = null) {
+  // ---------------------------------------------------------------- messages and actions
+
+  // Short messages in the corner. While a modal dialog is open they go inside it, because everything outside a
+  // modal dialog is inert: hidden behind its backdrop and from screen readers. `timeout` 0 keeps a message
+  // until the user dismisses it or the caller calls dismissLater().
+  function toast(message, kind = '', txHash = null, timeout = kind === 'error' || kind === 'warn' ? 9000 : 5000) {
     const el = document.createElement('div');
     el.className = `toast ${kind}`;
-    el.innerHTML = escape(message) + (txHash ? ` ${txLink(txHash, 'View transaction')}` : '');
+    if (kind === 'error') el.setAttribute('role', 'alert');
+    el.innerHTML = `<span>${escape(message)}${txHash ? ` ${txLink(txHash, 'View transaction')}` : ''}</span>`
+      + '<button type="button" class="toast-close" aria-label="Dismiss message">&times;</button>';
     el.title = 'Click to dismiss';
     el.onclick = (ev) => { if (ev.target.tagName !== 'A') el.remove(); };
-    // Only errors go inside an open dialog (it stays open after an error). Progress and success messages stay
-    // in the corner, because the dialog closes on success and would take them with it.
-    const dialog = kind === 'error' ? document.querySelector('dialog[open] article') : null;
-    if (dialog) el.classList.add('in-dialog');
-    (dialog || document.getElementById('toasts')).appendChild(el);
-    setTimeout(() => el.remove(), kind === 'error' ? 9000 : 5000);
+    const dialog = document.querySelector('dialog[open]');
+    const area = dialog && dialog.querySelector('.dialog-toasts');
+    if (area) el.classList.add('in-dialog');
+    (area || document.getElementById('toasts')).appendChild(el);
+    if (timeout) dismissLater(el, timeout);
+    return el;
+  }
+
+  function dismissLater(el, ms) {
+    setTimeout(() => el.remove(), ms);
+  }
+
+  // Gives each dialog its own live region for messages. It exists before any message arrives, so screen readers
+  // announce new ones. Messages still showing when the dialog closes move to the corner.
+  function prepareDialogs() {
+    document.querySelectorAll('dialog').forEach((dialog) => {
+      const area = document.createElement('div');
+      area.className = 'dialog-toasts';
+      area.setAttribute('aria-live', 'polite');
+      (dialog.querySelector('article') || dialog).appendChild(area);
+      dialog.addEventListener('close', () => {
+        area.querySelectorAll('.toast').forEach((t) => {
+          t.classList.remove('in-dialog');
+          document.getElementById('toasts').appendChild(t);
+        });
+      });
+    });
   }
 
   // Asks before an action that cannot be undone. Resolves to true if the user confirms.
@@ -330,34 +667,65 @@ const App = (() => {
     });
   }
 
-  // Runs an async UI action with the button disabled. Errors show as a toast and, if given, in `errorEl`.
+  // Runs an async UI action with its button disabled. In a table row, every other button of that row is
+  // disabled too, so a second action cannot start on the same invoice meanwhile. Errors show as a toast and,
+  // if given, in `errorEl`. Rows carry data-key, so focus can return to the same row after a re-render.
   async function action(button, fn, errorEl = null) {
+    const row = button ? button.closest('tr') : null;
+    const buttons = (row ? [...row.querySelectorAll('button')] : [button]).filter((b) => b && !b.disabled);
+    const origin = row && row.dataset.key ? { key: row.dataset.key, kind: button.dataset.kind } : null;
+    if (origin) state.lastRow = origin;
     if (button) button.setAttribute('aria-busy', 'true');
-    if (button) button.disabled = true;
+    buttons.forEach((b) => { b.disabled = true; });
     if (errorEl) errorEl.textContent = '';
     try {
-      return await fn();
+      return await holdReloads(fn);
     } catch (err) {
       const message = err.message || String(err);
       if (errorEl) errorEl.textContent = message;
       toast(message, 'error');
+      if (err.stale && state.refresh) await state.refresh().catch(() => {});
       return undefined;
     } finally {
-      if (button) {
-        button.removeAttribute('aria-busy');
-        button.disabled = false;
-      }
+      if (button) button.removeAttribute('aria-busy');
+      buttons.forEach((b) => { b.disabled = false; });
+      // A button in a dialog that has closed (such as "List on the market") hands focus back to the row that
+      // opened the dialog.
+      restoreFocus(button, origin || (button && button.closest('dialog') ? state.lastRow : null));
     }
+  }
+
+  // Registers the page's list reload, which action() runs when a transaction finds the chain ahead of the page.
+  function onRefresh(fn) {
+    state.refresh = fn;
+  }
+
+  // A disabled button loses focus, and a re-render replaces it. Focus goes back to the button, or to the same
+  // button of the same row, or to that row's first control.
+  function restoreFocus(button, origin) {
+    const active = document.activeElement;
+    if (active && active !== document.body) return; // focus already sits somewhere on purpose, such as a dialog
+    if (button && button.isConnected && !button.closest('dialog:not([open])')) {
+      button.focus();
+      return;
+    }
+    const row = origin && document.querySelector(`tr[data-key="${CSS.escape(String(origin.key))}"]`);
+    if (!row) return;
+    const same = origin.kind && row.querySelector(`button[data-kind="${CSS.escape(origin.kind)}"]:not(:disabled)`);
+    const target = same || row.querySelector('button:not(:disabled), a[href]');
+    if (target) target.focus();
   }
 
   // ---------------------------------------------------------------- header
 
-  async function renderWallet() {
+  // Never waits for the wallet: the page script runs while the background check updates the header.
+  function renderWallet() {
     const area = document.getElementById('wallet-area');
     document.querySelectorAll('.admin-only').forEach((el) => { el.hidden = !(state.me && state.me.isAdmin); });
     if (!state.me) {
       area.innerHTML = '<button id="connect-btn" class="outline">Connect wallet</button>';
-      document.getElementById('connect-btn').onclick = (e) => action(e.target, async () => {
+      const connectBtn = document.getElementById('connect-btn');
+      connectBtn.onclick = () => action(connectBtn, async () => {
         await signIn();
         window.location.reload();
       });
@@ -366,31 +734,35 @@ const App = (() => {
     const company = state.me.company;
     const label = company ? `${escape(company.name)} · ${escape(company.status)}`
       : state.me.isAdmin ? 'Platform verifier' : 'No company yet';
+    const w = state.me.wallet;
+    // Narrow screens show the compact address and hide the company line (app.css).
     area.innerHTML = `
-      <span class="wallet-chip">${short(state.me.wallet)}<small>${label}</small><small id="balance"></small></span>
-      <button id="faucet-btn" class="secondary outline">Get tSGD</button>
+      <span class="wallet-chip"><span class="addr-full">${short(w)}</span><span class="addr-compact">${w.slice(0, 4)}…${w.slice(-3)}</span>
+        <small class="wallet-label">${label}</small><small id="balance"></small></span>
+      ${state.config.configured ? '<button id="faucet-btn" class="secondary outline">Get tSGD</button>' : ''}
       <button id="logout-btn" class="secondary outline">Sign out</button>`;
-    document.getElementById('logout-btn').onclick = () => signOut();
-    document.getElementById('faucet-btn').onclick = (e) => action(e.target, async () => {
-      await connect();
-      await send('Faucet', state.contracts.token.methods.faucet());
-      await refreshBalance();
-    });
-    if (hasWallet() && state.config.configured) {
-      try {
-        await connect(); // throws with a clear message if the wallet is on another account
+    document.getElementById('logout-btn').onclick = () => signOut().catch((err) => toast(err.message, 'error'));
+    const faucet = document.getElementById('faucet-btn');
+    if (faucet) {
+      faucet.onclick = () => action(faucet, async () => {
+        await send('Faucet', state.contracts.token.methods.faucet());
         await refreshBalance();
-      } catch (err) {
-        banner(escape(err.message), true);
-      }
+      });
     }
+    checkWallet();
   }
 
+  // Never throws: it runs after transactions, and a failed balance read must not look like a failed transaction.
   async function refreshBalance() {
     const el = document.getElementById('balance');
-    if (!el || !state.contracts.token || !state.me) return;
-    const wei = await state.contracts.token.methods.balanceOf(state.me.wallet).call();
-    el.textContent = money(fromWei(wei));
+    if (!el || !state.me) return;
+    try {
+      const contracts = await readContracts();
+      if (!contracts) return;
+      el.textContent = money(fromWei(await contracts.token.methods.balanceOf(state.me.wallet).call()));
+    } catch (err) {
+      el.textContent = '';
+    }
   }
 
   function banner(message, isError = false) {
@@ -400,8 +772,17 @@ const App = (() => {
     el.hidden = false;
   }
 
+  // Wallet warnings (wrong network, wrong account) have their own banner, so clearing them keeps other notices.
+  function walletBanner(html) {
+    const el = document.getElementById('wallet-banner');
+    if (!el) return;
+    el.innerHTML = html || '';
+    el.hidden = !html;
+  }
+
   async function start(onReady) {
     try {
+      prepareDialogs();
       await loadConfig();
       await loadMe();
       if (!state.config.configured) {
@@ -409,15 +790,8 @@ const App = (() => {
       } else {
         api('/sync', { method: 'POST', body: {} }).catch(() => {});
       }
-      await renderWallet();
-      if (hasWallet()) {
-        // Reload on account changes, so the page shows (or clears) the wrong-account warning. Not during sign-in:
-        // MetaMask's account picker emits this event in the middle of it.
-        provider().on?.('accountsChanged', () => {
-          if (!state.signingIn) window.location.reload();
-        });
-        provider().on?.('chainChanged', () => window.location.reload());
-      }
+      renderWallet();
+      watchWallet();
       if (onReady) await onReady();
     } catch (err) {
       banner(escape(err.message || String(err)), true);
@@ -443,9 +817,9 @@ const App = (() => {
   }
 
   return {
-    state, api, start, connect, signIn, send, ensureAllowance, reportTx, explain, refreshBalance, requireVerified, hasWallet,
-    confirmAction,
-    toWei, fromWei, money, pct, date, dateTime, short, party, badge, txLink, addressLink, escape, toast, action,
-    invoiceUrl,
+    state, STATUSES, CENT, api, start, signIn, wallet, readContracts, chainNow, marketPaused, send, sendPayment,
+    refreshBalance, requireVerified, hasWallet, confirmAction, banner, onRefresh,
+    toWei, fromWei, money, exactMoney, pct, apr, pastDue, yieldApr, inactiveParty, date, dateTime, short, party, badge,
+    txLink, addressLink, escape, toast, action, invoiceUrl,
   };
 })();

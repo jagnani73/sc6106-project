@@ -70,10 +70,10 @@
     const box = document.createElement('div');
     box.id = 'dev-wallet';
     box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:60;background:#fff3cd;border:1px solid #e0a800;'
-      + 'border-radius:6px;padding:4px 8px;font:12px monospace;';
+      + 'border-radius:6px;padding:4px 8px;font:12px monospace;max-width:calc(100vw - 16px);box-sizing:border-box;';
     const select = document.createElement('select');
     select.setAttribute('aria-label', 'Dev wallet account');
-    select.style.cssText = 'margin:0;padding:2px 4px;font:12px monospace;width:auto;';
+    select.style.cssText = 'margin:0;padding:2px 4px;font:12px monospace;width:auto;max-width:calc(100vw - 112px);';
     accounts.forEach((a, i) => {
       const option = document.createElement('option');
       option.value = a;
@@ -90,5 +90,10 @@
     label.textContent = 'DEV WALLET ';
     box.append(label, select);
     document.body.appendChild(box);
+    // Keeps the end of the page and the messages clear of this box (body.has-dev-wallet in app.css).
+    document.body.classList.add('has-dev-wallet');
+    const fit = () => document.documentElement.style.setProperty('--dev-wallet-height', `${box.offsetHeight}px`);
+    fit();
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(box);
   });
 })();

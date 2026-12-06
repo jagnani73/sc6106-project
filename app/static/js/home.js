@@ -10,7 +10,7 @@ App.start(async () => {
     ['Invoices financed', s.financedCount],
     ['Volume financed', App.money(s.financedVolume)],
     ['Average discount', App.pct(s.avgDiscountPct)],
-    ['Average financier yield (APR)', App.pct(s.avgYieldApr)],
+    ['Average financier yield (APR)', App.apr(s.avgYieldApr)],
     ['Cash received before due date', days(s.avgDaysPaidEarly)],
     ['Time from listing to funding', hours(s.avgHoursListedToFunded)],
     ['Time for buyer confirmation', hours(s.avgHoursToConfirm)],
