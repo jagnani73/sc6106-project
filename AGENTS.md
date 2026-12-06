@@ -29,6 +29,9 @@ Invoice financing DApp for the SC6106 group project. The brief is in `docs/SC610
 | New migration | `.venv/Scripts/flask --app wsgi db migrate -m "<message>"` |
 | Run the server | `.venv/Scripts/flask --app wsgi run` |
 | Index chain events | `.venv/Scripts/flask --app wsgi sync-chain` |
+| Deploy to Sepolia (dry run, then real) | `.venv/Scripts/python scripts/deploy.py`, then add `--broadcast` |
+
+Never open, print or grep the value of `DEPLOYER_PRIVATE_KEY` in `.env`. Check only that the line is set. The deploy script refuses any chain other than Sepolia; keep it that way.
 
 Ask the user before you run `flask db upgrade` against a Render database. To check a migration's Postgres SQL without a server, run `flask --app wsgi db upgrade --sql` with a dummy `postgresql+psycopg://` `DATABASE_URL`.
 

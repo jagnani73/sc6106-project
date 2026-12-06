@@ -150,7 +150,7 @@ After a contract change, run `pnpm run build:abi` and commit the new files in `a
 
 ## Deployment
 
-See [docs/deployment.md](docs/deployment.md) for the Remix deployment to Sepolia and the Render Blueprint.
+See [docs/deployment.md](docs/deployment.md) for the Sepolia deployment (with `scripts/deploy.py` or by hand in Remix) and the Render Blueprint.
 
 ## Limitations
 

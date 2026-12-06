@@ -1,10 +1,34 @@
 # Deployment guide
 
-This guide deploys the contracts to Sepolia with Remix and MetaMask, then deploys the web app to Render.
+This guide deploys the contracts to Sepolia, then deploys the web app to Render. Deploy the contracts with the script (section 1A) or by hand in Remix (section 1B). Both give the same contracts.
 
-## 1. Deploy the contracts with Remix
+The deployer wallet becomes the registry admin, the verifier and the market admin. Give it Sepolia ETH from a faucet first. The full deployment measured about 5.4 million gas on a local test chain.
 
-Prerequisites: MetaMask on the Sepolia network, with Sepolia ETH from a faucet in the deployer wallet. The deployer wallet becomes the admin and verifier.
+## 1A. Deploy the contracts with the script
+
+`scripts/deploy.py` deploys the three contracts, calls `setMarket`, checks the result on-chain, and writes `deployments/sepolia.json`. It runs only on Sepolia and never prints the key.
+
+> **Warning:** Keep the private key only in your local `.env`. `.env` is git-ignored, and the script stops if git tracks it. Never put the key on Render.
+
+1. Rebuild the artifacts, so the deployed bytecode matches the committed ABIs:
+   ```bash
+   pnpm run build:abi
+   ```
+2. In `.env`, set `DEPLOYER_PRIVATE_KEY` to the deployer wallet's key.
+3. Run a dry run. It estimates the gas and checks the deployer balance against the worst-case cost:
+   ```bash
+   .venv/Scripts/python scripts/deploy.py
+   ```
+4. Deploy:
+   ```bash
+   .venv/Scripts/python scripts/deploy.py --broadcast
+   ```
+   The script refuses to send if the max fee is above 50 gwei (change it with `--max-fee-gwei`). The deployer receives the platform fees unless you pass `--treasury`.
+5. Go to section 2, step 3.
+
+## 1B. Deploy the contracts with Remix
+
+Prerequisites: MetaMask on the Sepolia network, with the deployer account selected.
 
 1. Open https://remix.ethereum.org and create a blank workspace.
 2. Upload the repository's `contracts/` folder to the workspace root, so the files sit at `contracts/*.sol`.
@@ -34,6 +58,8 @@ Prerequisites: MetaMask on the Sepolia network, with Sepolia ETH from a faucet i
 9. Optional: verify the three contracts on Etherscan with Remix's contract verification plugin.
 
 ## 2. Record the deployment
+
+The script (section 1A) writes the file itself. After a Remix deployment:
 
 1. Copy `deployments/sepolia.example.json` to `deployments/sepolia.json`.
 2. Fill in the three addresses and `startBlock`, the block of the InvoiceRegistry deployment.
