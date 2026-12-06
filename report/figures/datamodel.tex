@@ -1,0 +1,42 @@
+\begin{tikzpicture}[
+    tbl/.style={draw, rectangle split, rectangle split parts=2, rectangle split part fill={#1, white},
+                align=left, font=\scriptsize, text width=4.1cm, inner sep=3pt},
+    tbl/.default=gray!12,
+    rel/.style={-{Stealth[length=1.8mm]}, semithick},
+    link/.style={{Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}, semithick, dashed, green!40!black},
+    lbl/.style={font=\scriptsize, fill=white, inner sep=1pt}
+  ]
+  % Off-chain (Postgres)
+  \node[tbl] (companies) at (0, 0) {\textbf{companies}\nodepart{two}
+    wallet (unique)\\ name, uen, uen\_hash\\ financier, email\\ status: pending, verified, rejected, suspended\\ verify\_tx, verified\_at};
+  \node[tbl] (invoices) at (5.2, 0) {\textbf{invoices}\nodepart{two}
+    token\_id (unique, null for drafts)\\ supplier, buyer, financier wallets\\ invoice\_number, document (confidential)\\ invoice\_key, doc\_hash\\ face\_value, ask\_price, fee, due\_at\\ status, lifecycle timestamps};
+  \node[tbl] (events) at (10.4, 0) {\textbf{chain\_events}\nodepart{two}
+    tx\_hash + log\_index (unique)\\ block\_number, block\_time\\ contract, name, token\_id\\ args (JSON)};
+  \node[tbl] (dups) at (5.2, -3.3) {\textbf{duplicate\_attempts}\nodepart{two}
+    supplier, buyer wallets\\ kind, existing\_token\_id};
+  \node[tbl] (sync) at (10.4, -3.3) {\textbf{sync\_state}\nodepart{two}
+    key, last\_block, updated\_at};
+
+  % On-chain (contract storage)
+  \node[tbl=green!12] (ccompany) at (0, -6.6) {\textbf{InvoiceRegistry.Company}\nodepart{two}
+    uenHash, name\\ active, financier};
+  \node[tbl=green!12] (cinvoice) at (5.2, -6.6) {\textbf{InvoiceRegistry.Invoice} (ERC-721)\nodepart{two}
+    supplier, buyer, faceValue\\ issuedAt, dueDate, status\\ invoiceKey, docHash};
+  \node[tbl=green!12] (clisting) at (10.4, -6.6) {\textbf{InvoiceMarket.Listing}\nodepart{two}
+    askPrice, feeBps, gracePeriod\\ listedAt, fundedAt, financier};
+
+  \draw[rel] (invoices) -- node[lbl] {wallets} (companies);
+  \draw[rel] (events) -- node[lbl] {token\_id} (invoices);
+  \draw[rel] (dups) -- node[lbl] {existing token} (invoices);
+  \draw[link] (companies.south) -- node[lbl] {mirrors} (ccompany.north);
+  \draw[link] (invoices.south) -- node[lbl, pos=0.75] {mirrors (token id)} (cinvoice.north);
+  \draw[rel, green!40!black] (clisting) -- node[lbl] {token id} (cinvoice);
+
+  \begin{scope}[on background layer]
+    \node[draw, dashed, gray, rounded corners, fit=(companies) (invoices) (events) (dups) (sync), inner sep=8pt,
+          label={[font=\footnotesize\bfseries, gray]above:Off-chain (Postgres)}] {};
+    \node[draw, dashed, green!40!black, rounded corners, fit=(ccompany) (cinvoice) (clisting), inner sep=8pt,
+          label={[font=\footnotesize\bfseries, green!40!black]below:On-chain (Sepolia contract storage)}] {};
+  \end{scope}
+\end{tikzpicture}

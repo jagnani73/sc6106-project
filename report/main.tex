@@ -1,0 +1,68 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------- layout and fonts
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{parskip}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{1.2em}{0.5em}
+\titlespacing*{\subsection}{0pt}{0.9em}{0.3em}
+
+% ---------------------------------------------------------------- content
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=*}
+\usepackage{xcolor}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, breaklines=true, frame=single, columns=fullflexible}
+
+% ---------------------------------------------------------------- diagrams
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, shapes.multipart, fit, calc, backgrounds}
+
+% ---------------------------------------------------------------- references (IEEE, numeric, superscript)
+\usepackage{csquotes}
+\usepackage[backend=biber, bibstyle=ieee, citestyle=numeric-comp, sorting=none, autocite=superscript]{biblatex}
+\addbibresource{refs.bib}
+\setcounter{biburllcpenalty}{7000}
+\setcounter{biburlucpenalty}{8000}
+\setcounter{biburlnumpenalty}{9000}
+
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+
+% ---------------------------------------------------------------- project macros
+\newcommand{\tsgd}{tSGD}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{InvoiceChain: Invoice Financing Without Double Financing}
+\date{December 2026}
+
+\begin{document}
+
+\input{sections/titlepage}
+
+\tableofcontents
+\clearpage
+
+\input{sections/summary}
+\input{sections/problem}
+\input{sections/stakeholders}
+\input{sections/requirements}
+\input{sections/design}
+\input{sections/implementation}
+\input{sections/security}
+\input{sections/evaluation}
+\input{sections/constraints}
+\input{sections/conclusion}
+
+\printbibliography[heading=bibintoc, title={References}]
+
+\end{document}

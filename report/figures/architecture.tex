@@ -1,0 +1,21 @@
+\begin{tikzpicture}[
+    node distance=1.3cm and 1.4cm,
+    box/.style={draw, rounded corners=3pt, align=center, minimum width=3.3cm, minimum height=1.15cm, fill=#1},
+    box/.default=white,
+    arr/.style={-{Stealth[length=2.2mm]}, thick},
+    both/.style={{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}, thick},
+    lbl/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt}
+  ]
+  \node[box=blue!6] (browser) {\textbf{Browser}\\\footnotesize Jinja pages, web3.js};
+  \node[box=orange!12, below=1.6cm of browser] (wallet) {\textbf{MetaMask}\\\footnotesize holds keys, signs};
+  \node[box=blue!6, right=3.4cm of browser] (api) {\textbf{Flask API} (Render)\\\footnotesize REST, sign-in, indexer};
+  \node[box=gray!12, right=1.2cm of api] (db) {\textbf{Postgres}\\\footnotesize off-chain records,\\\footnotesize event cache};
+  \node[box=green!10, below=1.6cm of api, text width=3.6cm, minimum height=1.9cm] (chain)
+    {\textbf{Sepolia}\\[2pt]\footnotesize TestSGD (ERC-20)\\\footnotesize InvoiceRegistry (ERC-721)\\\footnotesize InvoiceMarket};
+
+  \draw[arr] (browser) -- node[lbl] {transaction and\\sign-in requests} (wallet);
+  \draw[arr] (wallet) -- node[lbl] {signed transactions\\(JSON-RPC)} (chain);
+  \draw[both] (browser) -- node[lbl] {REST \code{/api}} (api);
+  \draw[arr] (chain) -- node[lbl] {receipts and logs\\(read only)} (api);
+  \draw[both] (api) -- node[lbl] {SQL} (db);
+\end{tikzpicture}

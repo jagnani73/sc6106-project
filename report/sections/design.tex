@@ -1,0 +1,31 @@
+\section{System Design}\label{sec:design}
+
+\textbf{TODO:} draft the design text around these figures.
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{\input{figures/architecture}}
+  \caption{System architecture. Users sign every state change in MetaMask; the server only reads the chain.}
+  \label{fig:architecture}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{\input{figures/states}}
+  \caption{Invoice lifecycle as enforced by \code{InvoiceRegistry}.}
+  \label{fig:states}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{\input{figures/sequence}}
+  \caption{Contract interactions in one financing cycle. Solid arrows are transactions that a user signs in MetaMask. Dashed arrows are internal calls by \code{InvoiceMarket}; the token transfers use \code{SafeERC20}.}
+  \label{fig:sequence}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{\input{figures/datamodel}}
+  \caption{Data model: off-chain tables and the on-chain records they mirror.}
+  \label{fig:datamodel}
+\end{figure}

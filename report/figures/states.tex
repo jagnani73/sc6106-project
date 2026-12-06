@@ -1,0 +1,28 @@
+\begin{tikzpicture}[
+    st/.style={draw, rounded corners=6pt, minimum width=2.1cm, minimum height=0.85cm, font=\small, fill=#1},
+    st/.default=white,
+    arr/.style={-{Stealth[length=2mm]}, thick},
+    lbl/.style={font=\scriptsize, align=center}
+  ]
+  \node[st=yellow!15] (pending) at (0,0) {Pending};
+  \node[st=blue!8] (confirmed) at (3.4,0) {Confirmed};
+  \node[st=violet!10] (listed) at (6.8,0) {Listed};
+  \node[st=green!12] (funded) at (10.2,0) {Funded};
+  \node[st=green!25] (repaid) at (13.6,0) {Repaid};
+  \node[st=red!10] (rejected) at (0,-2.2) {Rejected};
+  \node[st=gray!12] (cancelled) at (3.4,-2.2) {Cancelled};
+  \node[st=red!10] (defaulted) at (10.2,-2.2) {Defaulted};
+  \node[circle, fill=black, inner sep=2.5pt] (start) at (0,1.5) {};
+
+  \draw[arr] (start) -- node[lbl, right] {\code{createInvoice} (supplier)} (pending);
+  \draw[arr] (pending) -- node[lbl, above] {\code{confirmInvoice}\\(buyer)} (confirmed);
+  \draw[arr] (confirmed) -- node[lbl, above] {\code{listInvoice}\\(supplier)} (listed);
+  \draw[arr] (listed) to[bend left=35] node[lbl, below] {\code{delistInvoice} (supplier)} (confirmed);
+  \draw[arr] (listed) -- node[lbl, above] {\code{fundInvoice}\\(financier)} (funded);
+  \draw[arr] (funded) -- node[lbl, above] {\code{repayInvoice}\\(buyer)} (repaid);
+  \draw[arr] (pending) -- node[lbl, left] {\code{rejectInvoice}\\(buyer)} (rejected);
+  \draw[arr] (pending) -- node[lbl, sloped, below] {\code{cancelInvoice}} (cancelled);
+  \draw[arr] (confirmed) -- node[lbl, right] {\code{cancelInvoice}\\(supplier)} (cancelled);
+  \draw[arr] (funded) -- node[lbl, left] {\code{markDefault}\\(holder)} (defaulted);
+  \draw[arr] (defaulted) -| node[lbl, pos=0.25, below] {\code{repayInvoice} (buyer)} (repaid);
+\end{tikzpicture}
