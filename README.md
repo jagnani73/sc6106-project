@@ -18,10 +18,10 @@ The registry catches exact duplicates only. A supplier who changes the invoice n
 
 | Part | State |
 | --- | --- |
-| Smart contracts | Built. Remix unit tests pass in the command-line runner. Not deployed to Sepolia yet. |
+| Smart contracts | Built. Remix unit tests pass in the command-line runner. |
 | Flask API and indexer | Built. The pytest suite passes. A local end-to-end run on a test EVM passed. |
-| Web pages | Built. Not yet tried in a browser with MetaMask, because the contracts are not on Sepolia yet. |
-| Sepolia deployment | Not done. See [docs/deployment.md](docs/deployment.md). |
+| Web pages | Built. Not yet tried in a browser with MetaMask. |
+| Sepolia deployment | Done on 2026-12-06. The app indexes it. See the addresses below. |
 | Render deployment | Not done. `render.yaml` is ready. |
 | Report, diagrams, slides, video, user manual | Not started. |
 
@@ -74,6 +74,14 @@ flowchart LR
 | `InvoiceMarket` | Listing, funding, repayment and default. Charges a platform fee (capped at 5%). Pausing stops new listings and funding, but repayment stays open. |
 
 The contracts use OpenZeppelin Contracts 5.6.1: `ERC20`, `ERC721`, `AccessControl`, `Pausable`, `ReentrancyGuard` and `SafeERC20`.
+
+Sepolia deployment (`deployments/sepolia.json`):
+
+| Contract | Address |
+| --- | --- |
+| `TestSGD` | [0xdABEC049c5323cBAC5892810d9b2d3eEf022fCB1](https://sepolia.etherscan.io/address/0xdABEC049c5323cBAC5892810d9b2d3eEf022fCB1) |
+| `InvoiceRegistry` | [0x29Af793FC8d7ceCf254c6FA15172666e27184168](https://sepolia.etherscan.io/address/0x29Af793FC8d7ceCf254c6FA15172666e27184168) |
+| `InvoiceMarket` | [0x1b6EfBd1456a8b8F1e60B3A05C05D03437B0A0F1](https://sepolia.etherscan.io/address/0x1b6EfBd1456a8b8F1e60B3A05C05D03437B0A0F1) |
 
 ### Security measures
 

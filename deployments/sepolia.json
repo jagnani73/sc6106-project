@@ -1,0 +1,26 @@
+{
+  "chainId": 11155111,
+  "startBlock": 12282083,
+  "contracts": {
+    "TestSGD": "0xdABEC049c5323cBAC5892810d9b2d3eEf022fCB1",
+    "InvoiceRegistry": "0x29Af793FC8d7ceCf254c6FA15172666e27184168",
+    "InvoiceMarket": "0x1b6EfBd1456a8b8F1e60B3A05C05D03437B0A0F1"
+  },
+  "deployer": "0x7c6EDdBf2eaeC3b35a0159d22cec89C97CA60578",
+  "treasury": "0x7c6EDdBf2eaeC3b35a0159d22cec89C97CA60578",
+  "feeBps": 50,
+  "gracePeriod": 86400,
+  "transactions": {
+    "TestSGD": "0x0d54647d0b60afd935845796c6d422a92b947b46b57852d04dfb5f72330fadc7",
+    "InvoiceRegistry": "0xa1c901fc315207540a9148988cf90a94699c305f5add58550cd7480136c126f7",
+    "InvoiceMarket": "0x588d1930a95a8049c9bf5e6aab94d2b7810ad47fdd8da24fc58be65972a98531",
+    "setMarket": "0xfcf64ae0066aa05b52123fa5a32a2a54fc9b72a4803a1a42907daa5c67d91c70"
+  },
+  "gasUsed": {
+    "TestSGD": 3747000,
+    "InvoiceRegistry": 17926569,
+    "InvoiceMarket": 12609414,
+    "setMarket": 129726
+  },
+  "recordedAt": "2026-12-06T11:49:15+00:00"
+}

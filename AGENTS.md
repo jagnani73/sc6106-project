@@ -66,6 +66,8 @@ This repository needs tests: the brief grades smart contract testing. Write and 
 - `remix-tests` prints `dumpStorage ... existing account` stack traces. They come from the Remix simulator and do not mean a test failed.
 - The Remix simulator RPC server (`ethsim`) is not spec-compliant: every log has `logIndex` 0x1, and `eth_getLogs` needs exactly one lowercase address and a `topics` array. Do not change app code for it. Real Sepolia nodes follow the spec.
 - Free Render web services cannot use `preDeployCommand`, so `render.yaml` runs migrations in the start command.
+- Sepolia runs Glamsterdam (EIP-8037): deployed code costs 1,530 gas per byte of state gas, so deployments use far more gas than the Remix simulator reports. Total tx gas may exceed 2^24; only execution gas is capped. Estimate gas against Sepolia, not the simulator.
+- The public RPC balances requests across nodes that can lag one another. Read state right after a transaction at the receipt's block (`block_identifier`) with retries, never at "latest".
 - A free Render Postgres database expires 30 days after creation.
 - On Windows, an inline `python -c` or heredoc that writes non-ASCII bytes can fail mid-write and leave the target file empty. Use the editor tools for file edits.
 

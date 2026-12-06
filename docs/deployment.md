@@ -2,7 +2,9 @@
 
 This guide deploys the contracts to Sepolia, then deploys the web app to Render. Deploy the contracts with the script (section 1A) or by hand in Remix (section 1B). Both give the same contracts.
 
-The deployer wallet becomes the registry admin, the verifier and the market admin. Give it Sepolia ETH from a faucet first. The full deployment measured about 5.4 million gas on a local test chain.
+The deployer wallet becomes the registry admin, the verifier and the market admin. Give it Sepolia ETH from a faucet first.
+
+The deployment of 2026-12-06 used 34,412,709 gas in total (see `gasUsed` in `deployments/sepolia.json`). Since the Glamsterdam upgrade (EIP-8037), deployed code costs 1,530 gas per byte of state gas, so the registry deployment alone needs about 18 million gas. That is valid: the 2^24 per-transaction cap (EIP-7825) applies only to execution gas. At the fees of that day, the whole deployment cost less than 0.0003 Sepolia ETH.
 
 ## 1A. Deploy the contracts with the script
 
@@ -59,11 +61,13 @@ Prerequisites: MetaMask on the Sepolia network, with the deployer account select
 
 ## 2. Record the deployment
 
-The script (section 1A) writes the file itself. After a Remix deployment:
+The script (section 1A) writes the file itself. After a Remix deployment, record it from the four transaction hashes. This checks the links and roles on-chain and needs no key:
 
-1. Copy `deployments/sepolia.example.json` to `deployments/sepolia.json`.
-2. Fill in the three addresses and `startBlock`, the block of the InvoiceRegistry deployment.
-3. Commit `deployments/sepolia.json`. The app reads it at start-up.
+```bash
+.venv/Scripts/python scripts/deploy.py --record TOKEN_TX REGISTRY_TX MARKET_TX SETMARKET_TX
+```
+
+Commit `deployments/sepolia.json`. The app reads it at start-up.
 
 ## 3. Deploy the app to Render
 
