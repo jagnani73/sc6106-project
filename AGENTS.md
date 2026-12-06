@@ -11,7 +11,7 @@ Invoice financing DApp for the SC6106 group project. The brief is in `docs/SC610
 
 ## Stack
 
-- Contracts: Solidity 0.8.28, OpenZeppelin 5.6.1, developed and deployed with Remix (course stack).
+- Contracts: Solidity 0.8.28, OpenZeppelin 5.6.1. Tests use the Remix `_test.sol` format. `scripts/deploy.py` deploys to Sepolia; a Remix deployment also works (`docs/deployment.md`).
 - Backend: Flask 3, Flask-SQLAlchemy, Flask-Migrate (Alembic), psycopg 3, web3.py 8.
 - Frontend: Jinja templates, vanilla JavaScript, web3.js 4.16 and Pico CSS 2 from jsDelivr with SRI hashes.
 - Database: SQLite file (`instance/sc6106.db`) for development and tests. Render Postgres in production. Do not add Docker or other infrastructure unless the brief asks for it.
@@ -30,6 +30,7 @@ Invoice financing DApp for the SC6106 group project. The brief is in `docs/SC610
 | Run the server | `.venv/Scripts/flask --app wsgi run` |
 | Index chain events | `.venv/Scripts/flask --app wsgi sync-chain` |
 | Deploy to Sepolia (dry run, then real) | `.venv/Scripts/python scripts/deploy.py`, then add `--broadcast` |
+| Deploy to a local test chain | `.venv/Scripts/python scripts/deploy_local.py --out <file>` |
 
 Never open, print or grep the value of `DEPLOYER_PRIVATE_KEY` in `.env`. Check only that the line is set. The deploy script refuses any chain other than Sepolia; keep it that way.
 
@@ -47,23 +48,26 @@ This repository needs tests: the brief grades smart contract testing. Write and 
 
 ## UI testing without MetaMask
 
-`app/static/js/dev-wallet.js` stands in for MetaMask so a person or an agent can drive every page in a browser. It forwards JSON-RPC to a local chain whose accounts are unlocked (ganache) and shows an account switcher in the bottom-left corner. The server includes it only when `FLASK_DEBUG=1` and `DEV_WALLET_RPC` are both set, so it never loads on Render or with a real wallet.
+`app/static/js/dev-wallet.js` stands in for MetaMask so a person or an agent can drive every page in a browser. It forwards JSON-RPC to a local chain whose accounts are unlocked (ganache) and shows an account switcher in the bottom-left corner. The server includes it only when `FLASK_DEBUG=1`, `DEV_WALLET_RPC` is set and `CHAIN_ID` is a local chain (1337 or 31337). The script also refuses a node whose chain id is not local. When it loads, it replaces MetaMask on every page.
 
 1. Start a local chain: `npx ganache@7.9.2 --chain.chainId 1337 --server.port 8546 --wallet.deterministic`.
-2. Deploy a contract set to it from its account #0, and write a deployment file with `"chainId": 1337`.
-3. Run the server with `FLASK_DEBUG=1`, `DEV_WALLET_RPC=http://127.0.0.1:8546`, `RPC_URL=http://127.0.0.1:8546`, `CHAIN_ID=1337`, `DEPLOYMENT_FILE=<that file>`, `ADMIN_WALLETS=<account #0>` and a separate `DATABASE_URL`.
+2. Run `pnpm run build:abi`, then `.venv/Scripts/python scripts/deploy_local.py --out <file>`. The script deploys from account #0 with a zero grace period and writes the deployment file (`chainId`, `startBlock`, `contracts`).
+3. Run the server with `FLASK_DEBUG=1`, `DEV_WALLET_RPC=http://127.0.0.1:8546`, `RPC_URL=http://127.0.0.1:8546`, `CHAIN_ID=1337`, `EXPLORER_URL=`, `DEPLOYMENT_FILE=<that file>`, `ADMIN_WALLETS=<account #0>` and a separate `DATABASE_URL`.
 4. To act as another account, pick it in the switcher, click "Sign out", then sign in again.
+
+Ganache mines a block only when it receives a transaction. A transaction sent outside the app appears after two more blocks (`SYNC_CONFIRMATIONS`). To test a default, move chain time with `evm_increaseTime` and `evm_mine`.
 
 Ganache has no `personal_sign`; the test wallet maps it to `eth_sign`, which signs the same prefixed message.
 
 ## Conventions
 
-- Contracts import OpenZeppelin as `@openzeppelin/contracts@5.6.1/...`. Remix resolves this through unpkg. `scripts/build-abi.mjs` maps it to `node_modules`. Change both the import paths and `OZ_VERSION` together.
+- Contracts import OpenZeppelin as `@openzeppelin/contracts@5.6.1/...`. Remix resolves this through unpkg. `scripts/build-abi.mjs` maps it to `node_modules` and stops if the installed version differs. To upgrade, change the import paths, `OZ_VERSION` and the pin in `package.json` together.
 - Test files import contracts from the workspace root (`contracts/...`). Relative imports break the `remix-tests` CLI on Windows: it passes backslash paths, and solc then resolves `../X.sol` to `X.sol`.
 - After a contract change, run `pnpm run build:abi` and commit `app/static/abi/*.json`. Render does not run Node.
 - The server never signs transactions. The chain is the source of truth. `app/indexer.py` applies each event once, keyed by `(tx_hash, log_index)`. To react to a new event, add a handler to `HANDLERS`.
 - Handlers assume chain order. When an invoice or company event arrives after a later event of the same token or wallet, the indexer replays all of that subject's events in chain order (`_rebuild`). Keep handlers idempotent and limited to their own row, so a replay is safe.
-- Off-chain rows never override the chain: the on-chain company name wins, UEN uniqueness applies only to verified companies, and a draft links to a token only when every on-chain term matches.
+- Off-chain rows never override the chain: the on-chain company name wins, UEN uniqueness applies only to verified and suspended companies, and a draft links to a token only when every on-chain term matches.
+- The log scan stops `SYNC_CONFIRMATIONS` (2) blocks below the head. The API tests set it to 0.
 - `InvoiceRegistry.setMarket` works once. There is no `MARKET_ROLE`. A test that needs a second market must deploy a new registry.
 - Only `POST /api/tx` and `POST /api/sync` write chain data. Both read logs from the node, never from the client.
 - Escape every dynamic string in page scripts with `App.escape` before you put it in `innerHTML`.

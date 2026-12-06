@@ -2,9 +2,11 @@
 
 This guide deploys the contracts to Sepolia, then deploys the web app to Render. Deploy the contracts with the script (section 1A) or by hand in Remix (section 1B). Both give the same contracts.
 
-The deployer wallet becomes the registry admin, the verifier and the market admin. Give it Sepolia ETH from a faucet first.
+The deployer wallet receives these roles: registry admin and verifier, and market admin and pauser. Unless you name another treasury, it also receives the platform fees. Give it Sepolia ETH from a faucet first.
 
-The deployment of 2026-12-06 used 34,412,709 gas in total (see `gasUsed` in `deployments/sepolia.json`). Since the Glamsterdam upgrade (EIP-8037), deployed code costs 1,530 gas per byte of state gas, so the registry deployment alone needs about 18 million gas. That is valid: the 2^24 per-transaction cap (EIP-7825) applies only to execution gas. At the fees of that day, the whole deployment cost less than 0.0003 Sepolia ETH.
+The deployment of 2026-12-06 used 34,412,709 gas in total (see `gasUsed` in `deployments/sepolia.json`). Since the Glamsterdam upgrade (EIP-8037), deployed code costs 1,530 gas per byte of state gas. The registry deployment alone used about 18 million gas. That is valid, because the 2^24 per-transaction cap (EIP-7825) applies only to execution gas. The four transactions cost 0.000093 Sepolia ETH in total, at effective gas prices of 0.0026 to 0.0028 gwei.
+
+`scripts/deploy.py` stops if `deployments/sepolia.json` exists, in both modes below. That file holds the current deployment and is committed. To make a new deployment, move the file away first.
 
 ## 1A. Deploy the contracts with the script
 
@@ -26,7 +28,7 @@ The deployment of 2026-12-06 used 34,412,709 gas in total (see `gasUsed` in `dep
    .venv/Scripts/python scripts/deploy.py --broadcast
    ```
    The script refuses to send if the max fee is above 50 gwei (change it with `--max-fee-gwei`). The deployer receives the platform fees unless you pass `--treasury`.
-5. Go to section 2, step 3.
+5. Commit `deployments/sepolia.json`, then go to section 3.
 
 ## 1B. Deploy the contracts with Remix
 
@@ -41,9 +43,9 @@ Prerequisites: MetaMask on the Sepolia network, with the deployer account select
    These match `scripts/build-abi.mjs`, so the deployed bytecode matches the committed ABIs.
 4. Optional: open the "Solidity Unit Testing" plugin, select `contracts/tests`, and run all tests.
 5. In "Deploy & Run Transactions", set the environment to "Injected Provider - MetaMask". Check that MetaMask shows Sepolia.
-6. Deploy in this order. Copy each address.
+6. Deploy in this order. Copy each transaction hash.
    1. `TestSGD`, with no arguments.
-   2. `InvoiceRegistry`, with no arguments. Note the block number of this transaction on Etherscan.
+   2. `InvoiceRegistry`, with no arguments.
    3. `InvoiceMarket`, with these arguments:
       - `registry_`: the InvoiceRegistry address
       - `token_`: the TestSGD address
@@ -54,20 +56,22 @@ Prerequisites: MetaMask on the Sepolia network, with the deployer account select
       Each listing keeps the fee and grace period that apply when it is listed.
 7. On `InvoiceRegistry`, call `setMarket` with the InvoiceMarket address.
    > **Warning:** `setMarket` works only once. Check the address before you send the transaction. A wrong address means you must redeploy the registry.
+8. Optional: verify the three contracts on Etherscan with Remix's contract verification plugin.
 
-   You can also do this later from the app's verifier page ("Link market (one time)").
-8. Optional: on `InvoiceRegistry`, call `setBaseURI` with `https://<your-render-host>/api/tokens/`, so wallets can show invoice token metadata.
-9. Optional: verify the three contracts on Etherscan with Remix's contract verification plugin.
+## 2. Record a Remix deployment
 
-## 2. Record the deployment
+The script (section 1A) writes the deployment file itself. After a Remix deployment, record it from the four transaction hashes. The command checks the links and roles on-chain and needs no key.
 
-The script (section 1A) writes the file itself. After a Remix deployment, record it from the four transaction hashes. This checks the links and roles on-chain and needs no key:
-
-```bash
-.venv/Scripts/python scripts/deploy.py --record TOKEN_TX REGISTRY_TX MARKET_TX SETMARKET_TX
-```
-
-Commit `deployments/sepolia.json`. The app reads it at start-up.
+1. Build the artifacts. The command reads the contract ABIs from them:
+   ```bash
+   pnpm run build:abi
+   ```
+2. Record the deployment:
+   ```bash
+   .venv/Scripts/python scripts/deploy.py --record TOKEN_TX REGISTRY_TX MARKET_TX SETMARKET_TX
+   ```
+   The command stops unless `setMarket` linked the registry to the market.
+3. Commit `deployments/sepolia.json`. The app reads it at start-up.
 
 ## 3. Deploy the app to Render
 
@@ -77,7 +81,8 @@ Commit `deployments/sepolia.json`. The app reads it at start-up.
 2. When Render asks for `ADMIN_WALLETS`, enter the deployer wallet address. Separate more than one address with commas.
 3. Deploy. The start command applies the database migrations, then starts gunicorn.
 4. Open the app and sign in with the admin wallet. On the verifier page, check that every deployment check shows "yes".
-5. Click "Sync events now" to index anything sent from Remix before the app existed.
+5. Click "Sync events now" to index the transactions sent before the app existed. One sync scans at most 100,000 blocks. Click again until the message says that the index is up to date.
+6. Optional: set the token metadata URL, so wallets can show invoice tokens. The app has no button for this. In Remix, load `InvoiceRegistry` with "At Address" and the deployer account. Call `setBaseURI` with `https://<your-render-host>/api/tokens/`.
 
 A free Render web service stops after 15 minutes without traffic, and the first request after that takes about one minute. Open the app a few minutes before a live demonstration.
 
@@ -85,6 +90,7 @@ A free Render web service stops after 15 minutes without traffic, and the first 
 
 Each role needs its own MetaMask account with a little Sepolia ETH for gas.
 
-1. With each account, open `/onboard`, sign in, and apply with a company name and UEN. Tick the financier box only for the account that will fund invoices.
+1. With each account, open `/onboard`, sign in, and apply with a company name, UEN and contact email. Tick the financier box only for the account that will fund invoices.
 2. With the admin account, open `/admin` and click "Verify on-chain" for each application. The financier flag goes on-chain with the registration. "Make financier" changes it later.
 3. With each account, click "Get tSGD" in the header to receive test tokens.
+4. Use the sample invoices in `docs/demo/` as invoice documents.

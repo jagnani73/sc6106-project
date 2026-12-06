@@ -72,7 +72,7 @@ class Invoice(db.Model):
     due_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
     # draft (off-chain only) -> pending -> confirmed -> listed -> funded -> repaid | defaulted
-    # pending -> rejected; pending | confirmed -> cancelled; listed -> confirmed (delisted)
+    # pending -> rejected; pending | confirmed -> cancelled; listed -> confirmed (delisted); defaulted -> repaid
     status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
     repaid_late: Mapped[bool | None] = mapped_column()
 
