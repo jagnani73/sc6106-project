@@ -1,0 +1,11 @@
+{
+  "name": "sc6106-project",
+  "private": true,
+  "description": "Smart contract tooling for the SC6106 invoice financing DApp",
+  "scripts": {
+    "test:contracts": "remix-tests --compiler 0.8.28 --optimize true --runs 200 contracts/tests"
+  },
+  "devDependencies": {
+    "@remix-project/remix-tests": "0.2.91"
+  }
+}
