@@ -39,6 +39,31 @@
     (listeners[event] || []).forEach((fn) => fn(value));
   }
 
+  function rpcError(code, message) {
+    const err = new Error(message);
+    err.code = code;
+    return err;
+  }
+
+  // Batches run by wallet_sendCalls: batch id -> receipts.
+  const batches = {};
+
+  async function runBatch({ from, calls }) {
+    const receipts = [];
+    for (const c of calls) {
+      const tx = { from: from || selected, to: c.to, data: c.data, value: c.value || '0x0' };
+      // ganache's default gas is too low for these contracts, so estimate (after the earlier call is mined).
+      tx.gas = '0x' + Math.ceil(Number(await call('eth_estimateGas', [tx])) * 1.2).toString(16);
+      const hash = await call('eth_sendTransaction', [tx]);
+      let receipt = null;
+      while (!receipt) receipt = await call('eth_getTransactionReceipt', [hash]); // ganache mines at once
+      receipts.push(receipt);
+    }
+    const id = `0x${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
+    batches[id] = receipts;
+    return id;
+  }
+
   window.devWallet = {
     isDevWallet: true,
     async request({ method, params = [] }) {
@@ -53,6 +78,19 @@
           return null;
         case 'personal_sign': // ganache has no personal_sign; its eth_sign applies the same message prefix
           return call('eth_sign', [params[1], params[0]]);
+        // EIP-5792 batches, off unless localStorage 'devWallet.batch' is '1'. The calls run one after another,
+        // not atomically: enough to test the page's batch path, not the wallet's atomicity.
+        case 'wallet_getCapabilities':
+          if (localStorage.getItem('devWallet.batch') !== '1') throw rpcError(-32601, 'wallet_getCapabilities is off');
+          return { [await call('eth_chainId')]: { atomic: { status: 'supported' } } };
+        case 'wallet_sendCalls':
+          if (localStorage.getItem('devWallet.batch') !== '1') throw rpcError(-32601, 'wallet_sendCalls is off');
+          return { id: await runBatch(params[0]) };
+        case 'wallet_getCallsStatus': {
+          const receipts = batches[params[0]];
+          if (!receipts) throw rpcError(5730, 'No matching bundle found');
+          return { version: '2.0.0', id: params[0], status: 200, atomic: false, receipts };
+        }
         default:
           return call(method, params);
       }

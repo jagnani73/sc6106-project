@@ -507,15 +507,82 @@ const App = (() => {
       } finally {
         prompt.remove();
       }
-      clock = null; // the next chainNow() reads the new block
-      state.lastMinedAt = Date.now();
-      state.lastMinedBlock = Number(receipt.blockNumber);
-      // The success message stays up while the server indexes the transaction, then a few seconds more.
-      const done = toast(`${label}: confirmed in block ${receipt.blockNumber}.`, 'ok', receipt.transactionHash, 0);
-      await reportTx(receipt.transactionHash);
-      dismissLater(done, 6000);
+      await afterMined(label, [receipt]);
       return receipt;
     });
+  }
+
+  // After a mined transaction (or batch): reset the chain clock, remember the block for simulate(), report each
+  // transaction to the server, and show the result. The success message stays up while the server indexes.
+  async function afterMined(label, receipts) {
+    const last = receipts[receipts.length - 1];
+    clock = null; // the next chainNow() reads the new block
+    state.lastMinedAt = Date.now();
+    state.lastMinedBlock = Number(last.blockNumber);
+    const done = toast(`${label}: confirmed in block ${Number(last.blockNumber)}.`, 'ok', last.transactionHash, 0);
+    for (const hash of new Set(receipts.map((r) => r.transactionHash))) await reportTx(hash);
+    dismissLater(done, 6000);
+  }
+
+  // ---------------------------------------------------------------- one-confirmation payments (EIP-5792)
+
+  // True when the wallet can run several calls as one atomic transaction on this chain: MetaMask with a smart
+  // account (EIP-7702), or one it may upgrade. Any error means no.
+  async function canBatch(from) {
+    try {
+      const caps = await provider().request({ method: 'wallet_getCapabilities', params: [from, [state.config.chainIdHex]] });
+      const chain = caps && (caps[state.config.chainIdHex] || caps[String(state.config.chainIdHex).toLowerCase()]);
+      const status = chain && chain.atomic && chain.atomic.status;
+      return status === 'supported' || status === 'ready';
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // Sends the approval and the payment as one atomic batch with wallet_sendCalls, then waits for it to be mined.
+  // Returns the receipts, or null when the wallet will not batch (for example the user declined the smart-account
+  // upgrade), so the caller can fall back to two transactions. A rejection by the user, or a reverted batch, throws.
+  async function sendBatch(label, calls, from) {
+    const prompt = toast(`${label}: confirm once in your wallet. It approves the tSGD and pays in one transaction.`, '', null, 0);
+    try {
+      let id;
+      try {
+        const result = await provider().request({
+          method: 'wallet_sendCalls',
+          params: [{ version: '2.0.0', chainId: state.config.chainIdHex, from, atomicRequired: true, calls }],
+        });
+        id = typeof result === 'string' ? result : (result && (result.id || result.batchId));
+      } catch (err) {
+        if (err && err.code === 4001) throw new Error(explain(err)); // the user rejected the request
+        return null; // the wallet cannot batch here, or the user declined the upgrade
+      }
+      for (let i = 0; i < 240; i += 1) { // up to about 12 minutes, like a normal transaction wait
+        let status;
+        try {
+          status = await provider().request({ method: 'wallet_getCallsStatus', params: [id] });
+        } catch (err) {
+          status = null; // the wallet may not know the batch for a moment
+        }
+        const code = status ? status.status : null;
+        // EIP-5792 2.0 uses numbers (1xx pending, 200 confirmed, 4xx-6xx failed); older wallets use strings.
+        const confirmed = code === 200 || code === 'CONFIRMED';
+        const failed = (typeof code === 'number' && code >= 400) || code === 'FAILED';
+        const receipts = (status && status.receipts) || [];
+        if (confirmed && receipts.length) {
+          if (receipts.some((r) => r.status === '0x0' || r.status === 0 || r.status === false)) {
+            throw new Error(`${label} reverted on-chain. Nothing was paid; only the gas was spent.`);
+          }
+          return receipts;
+        }
+        if (failed) {
+          throw new Error(`${label} did not complete (wallet status ${code}). Check the wallet activity, then reload the page.`);
+        }
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      throw new Error(`${label} is still pending in the wallet. Reload the page in a minute to see the result.`);
+    } finally {
+      prompt.remove();
+    }
   }
 
   // Asks the server to index a mined transaction now. Never throws: the transaction is already on-chain, so a
@@ -568,18 +635,38 @@ const App = (() => {
           const info = revertInfo(err);
           if (!info || info.name !== 'ERC20InsufficientAllowance') throw await simulationError(err);
         }
-        // ERC-20 needs two transactions when the allowance is short: an approval, then the payment. Say so in
-        // the review, and show the step on the button and in the wallet prompt.
+        // ERC-20 needs an approval before the payment when the allowance is short. A wallet that batches
+        // (EIP-5792) runs both in one transaction with one confirmation; otherwise the wallet asks twice. Say
+        // which in the review, and show the step on the button and in the wallet prompt.
         const allowance = BigInt(await token.methods.allowance(from, market.options.address).call());
         const twoSteps = allowance < amount;
-        const steps = twoSteps
-          ? ` Your wallet asks twice: step 1 approves ${exactMoney(amount)} for the market, step 2 is "${label}".`
-          : '';
+        const batch = twoSteps && await canBatch(from);
+        const steps = !twoSteps ? ''
+          : batch
+            ? ` Your wallet asks once: it approves ${exactMoney(amount)} for the market and runs "${label}" in one transaction.`
+            : ` Your wallet asks twice: step 1 approves ${exactMoney(amount)} for the market, step 2 is "${label}".`;
         if (!(await confirmAction(review + steps, label))) return null;
         if (!twoSteps) return send(label, method);
+        const approve = token.methods.approve(market.options.address, amount.toString());
+        if (batch) {
+          const restoreBatch = buttonText('Confirm in your wallet...');
+          try {
+            const receipts = await sendBatch(label, [
+              { to: token.options.address, data: approve.encodeABI(), value: '0x0' },
+              { to: market.options.address, data: method.encodeABI(), value: '0x0' },
+            ], from);
+            if (receipts) {
+              await afterMined(label, receipts);
+              return receipts[receipts.length - 1];
+            }
+            toast('Your wallet did not run the payment as one transaction, so it asks twice instead.', 'warn');
+          } finally {
+            restoreBatch();
+          }
+        }
         const restore = buttonText(`Step 1 of 2: approve...`);
         try {
-          await send('Step 1 of 2: approve tSGD', token.methods.approve(market.options.address, amount.toString()), {},
+          await send('Step 1 of 2: approve tSGD', approve, {},
             'Step 1 of 2: approve the tSGD amount in your wallet.');
           buttonText(`Step 2 of 2: ${label.toLowerCase()}...`);
           return await send(`Step 2 of 2: ${label}`, method, {}, `Step 2 of 2: confirm "${label}" in your wallet.`);
