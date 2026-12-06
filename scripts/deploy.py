@@ -11,6 +11,18 @@ Usage (from the repo root, after `pnpm run build:abi`):
 Reads DEPLOYER_PRIVATE_KEY and RPC_URL from .env. The key is never printed. The script runs only on
 Sepolia (chain id 11155111) and refuses to overwrite an existing deployment file.
 
+--broadcast signs each transaction and records it (hash, nonce and signed bytes) in
+deployments/sepolia.progress.json before it sends it. If a run stops part-way, run the same command again:
+it waits for the recorded transactions, sends a recorded one again only as the same signed bytes (same
+nonce), and signs only the remaining steps. So no step can be deployed twice. The file is deleted once the
+deployment file is written. It holds no key.
+
+Both --broadcast and --record check that each creation transaction's input starts with the bytecode in
+build/artifacts. The trailing compiler metadata (file names, settings and a source hash) is left out, so a
+Remix compile of the same source and settings passes. A deployment built from other source (for example an
+older Remix compile) fails: the server would otherwise drop events whose signatures changed without any
+error.
+
 Since Glamsterdam (EIP-8037), deployed code costs 1,530 gas per byte of state gas, so the registry
 deployment needs more than 2^24 gas in total. That is valid: the 2^24 cap (EIP-7825) applies only to
 execution gas.
@@ -28,14 +40,17 @@ from pathlib import Path
 from dotenv import load_dotenv
 from eth_account import Account
 from web3 import Web3
+from web3.exceptions import TransactionNotFound, Web3Exception
 
 ROOT = Path(__file__).resolve().parent.parent
 SEPOLIA = 11155111
 DEPLOYMENT_FILE = ROOT / "deployments" / "sepolia.json"
+PROGRESS_FILE = ROOT / "deployments" / "sepolia.progress.json"
 FEE_BPS = 50  # 0.5% platform fee
 GRACE_PERIOD = 86400  # one day before a late invoice can default
 SET_MARKET_GAS = 150_000  # measured 129,726 on Sepolia (the new storage slot is state gas)
 NAMES = ("TestSGD", "InvoiceRegistry", "InvoiceMarket")
+STEPS = (*NAMES, "setMarket")
 
 
 def fail(message: str) -> None:
@@ -75,9 +90,94 @@ def retry(read, attempts: int = 10, delay: float = 3.0):
             time.sleep(delay)
 
 
+def same_code(deployed: bytes, built: bytes) -> bool:
+    """True if a creation transaction's input holds the built creation code, ignoring the compiler metadata.
+
+    solc ends the code with CBOR metadata whose length is in the last two bytes. It hashes the source file
+    names and settings, so the same source compiled in Remix can differ there only. The constructor
+    arguments follow the code, so only the start of the input is compared."""
+    meta = int.from_bytes(built[-2:], "big") + 2
+    if meta > len(built):
+        return deployed.startswith(built)
+    code = built[:-meta]
+    return deployed.startswith(code) and deployed[len(code) + meta - 2:len(code) + meta] == built[-2:]
+
+
+def creation_code_matches(w3: Web3, arts: dict, receipts: dict) -> dict[str, bool]:
+    """For each contract: does its creation transaction hold the build/artifacts bytecode (see same_code)?"""
+    result = {}
+    for name in NAMES:
+        tx = retry(lambda n=name: w3.eth.get_transaction(receipts[n]["transactionHash"]))
+        result[name] = same_code(bytes(tx["input"]), bytes.fromhex(arts[name]["bytecode"].removeprefix("0x")))
+    return result
+
+
+def progress_identity(chain_id: int, deployer: str, treasury: str, arts: dict) -> dict:
+    """What a progress file must match before a run may resume from it."""
+    return {
+        "chainId": chain_id, "deployer": deployer, "treasury": treasury, "feeBps": FEE_BPS,
+        "gracePeriod": GRACE_PERIOD,
+        "bytecodeHashes": {name: Web3.keccak(hexstr=arts[name]["bytecode"]).to_0x_hex() for name in NAMES},
+    }
+
+
+def load_progress(path: Path, identity: dict) -> dict[str, dict]:
+    """Signed transactions ({"hash", "nonce", "raw"}), by step, of an earlier --broadcast run that stopped
+    part-way. Empty if none. Refuses a file written for another chain, deployer, treasury, setting or build."""
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    for key, value in identity.items():
+        if data.get(key) != value:
+            fail(f"{path.name} was written for another {key}. Delete it to start a new deployment.")
+    transactions = {step: tx for step, tx in data.get("transactions", {}).items() if step in STEPS}
+    if any(not isinstance(tx, dict) or {"hash", "nonce", "raw"} - tx.keys() for tx in transactions.values()):
+        fail(f"{path.name} is incomplete. Check each recorded hash on Etherscan before you delete the file.")
+    return transactions
+
+
+def save_progress(path: Path, identity: dict, transactions: dict[str, dict]) -> None:
+    """Writes a temporary file and renames it, so a crash mid-write cannot leave a broken progress file."""
+    path.parent.mkdir(exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps({**identity, "transactions": transactions}, indent=2) + "\n")
+    os.replace(temporary, path)
+
+
+def next_nonce(pending_count: int, transactions: dict[str, dict]) -> int:
+    """The nonce for a new step: after every recorded step, even if a lagging node does not count them yet."""
+    return max([pending_count, *(tx["nonce"] + 1 for tx in transactions.values())])
+
+
+def run_steps(steps, transactions: dict[str, dict], sign, broadcast, wait, save) -> dict:
+    """Runs the deployment steps in order and returns their receipts by step.
+
+    steps: (label, build) pairs. build(receipts) returns the transaction builder, so a step can use the
+    addresses of the steps before it. transactions: step -> signed transaction, recorded by an earlier run.
+    sign(label, builder) returns a new signed transaction, broadcast(label, tx) sends it, save(transactions)
+    records them, and wait(label, tx) returns the receipt (sending the recorded bytes again if no node knows
+    the transaction). A transaction is saved before it is sent, and a recorded step is never signed again,
+    so at most one transaction per step can be mined."""
+    receipts = {}
+    for label, build in steps:
+        if label in transactions:
+            print(f"resume        {label:16} {transactions[label]['hash']}")
+        else:
+            transactions[label] = sign(label, build(receipts))
+            save(transactions)
+            broadcast(label, transactions[label])
+        receipt = wait(label, transactions[label])
+        if receipt["status"] != 1:
+            fail(f"{label} reverted in {transactions[label]['hash']}. Delete {PROGRESS_FILE.name} to start again.")
+        print(f"mined         {label:16} block {receipt['blockNumber']}, gas {receipt['gasUsed']:,}")
+        receipts[label] = receipt
+    return receipts
+
+
 def verify_and_record(w3: Web3, arts: dict, receipts: dict) -> None:
-    """Checks links and roles at the block of the setMarket transaction, then writes the deployment file."""
-    for name in (*NAMES, "setMarket"):
+    """Checks the creation code, then links and roles at the block of the setMarket transaction, then writes
+    the deployment file."""
+    for name in STEPS:
         if receipts[name]["status"] != 1:
             fail(f"the {name} transaction reverted.")
     addresses = {name: receipts[name]["contractAddress"] for name in NAMES}
@@ -94,6 +194,8 @@ def verify_and_record(w3: Web3, arts: dict, receipts: dict) -> None:
         return retry(lambda: fn.call(block_identifier=block))
 
     checks = {
+        **{f"{name} creation code is build/artifacts": ok
+           for name, ok in creation_code_matches(w3, arts, receipts).items()},
         "registry.market() is the market": at(registry.functions.market()) == market.address,
         "market.registry() is the registry": at(market.functions.registry()) == registry.address,
         "market.token() is TestSGD": at(market.functions.token()) == addresses["TestSGD"],
@@ -101,7 +203,7 @@ def verify_and_record(w3: Web3, arts: dict, receipts: dict) -> None:
         "deployer is market admin": at(market.functions.hasRole(at(market.functions.DEFAULT_ADMIN_ROLE()), deployer)),
     }
     for label, ok in checks.items():
-        print(f"check         {label:36} {'ok' if ok else 'FAILED'}")
+        print(f"check         {label:46} {'ok' if ok else 'FAILED'}")
     if not all(checks.values()):
         fail("a post-deployment check failed. Do not use this deployment.")
 
@@ -114,8 +216,8 @@ def verify_and_record(w3: Web3, arts: dict, receipts: dict) -> None:
         "treasury": at(market.functions.treasury()),
         "feeBps": at(market.functions.feeBps()),
         "gracePeriod": at(market.functions.gracePeriod()),
-        "transactions": {name: receipts[name]["transactionHash"].to_0x_hex() for name in (*NAMES, "setMarket")},
-        "gasUsed": {name: receipts[name]["gasUsed"] for name in (*NAMES, "setMarket")},
+        "transactions": {name: receipts[name]["transactionHash"].to_0x_hex() for name in STEPS},
+        "gasUsed": {name: receipts[name]["gasUsed"] for name in STEPS},
         "recordedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }, indent=2) + "\n")
     print(f"wrote         {DEPLOYMENT_FILE.relative_to(ROOT)}")
@@ -142,12 +244,15 @@ def main() -> None:
 
     if args.record:
         receipts = {name: retry(lambda h=h: w3.eth.get_transaction_receipt(h))
-                    for name, h in zip((*NAMES, "setMarket"), args.record, strict=True)}
+                    for name, h in zip(STEPS, args.record, strict=True)}
         verify_and_record(w3, arts, receipts)
         return
 
     deployer = load_deployer()
     treasury = Web3.to_checksum_address(args.treasury or deployer.address)
+    identity = progress_identity(chain_id, deployer.address, treasury, arts)
+    transactions = load_progress(PROGRESS_FILE, identity)
+    remaining = [step for step in STEPS if step not in transactions]
 
     def contract(art, address=None):
         return w3.eth.contract(address=address, abi=art["abi"], bytecode=None if address else art["bytecode"])
@@ -161,7 +266,7 @@ def main() -> None:
             placeholder, placeholder, treasury, FEE_BPS, GRACE_PERIOD).estimate_gas({"from": deployer.address}),
         "setMarket": SET_MARKET_GAS,
     }
-    total_gas = sum(estimates.values())
+    total_gas = sum(estimates[step] for step in remaining)
     base_fee = w3.eth.get_block("latest")["baseFeePerGas"]
     tip = w3.eth.max_priority_fee
     max_fee = 2 * base_fee + tip
@@ -171,8 +276,10 @@ def main() -> None:
     print(f"network       Sepolia ({chain_id}) via {rpc_url}")
     print(f"deployer      {deployer.address}")
     print(f"treasury      {treasury}")
-    for name, gas in estimates.items():
-        print(f"gas           {name:16} {gas:>10,}")
+    for step, tx in transactions.items():
+        print(f"sent before   {step:16} {tx['hash']} (from {PROGRESS_FILE.name})")
+    for name in remaining:
+        print(f"gas           {name:16} {estimates[name]:>10,}")
     print(f"gas total     {total_gas:>27,}")
     print(f"fees          base {base_fee / 1e9:.4f} gwei, tip {tip / 1e9:.4f} gwei, max {max_fee / 1e9:.4f} gwei")
     print(f"cost          up to {Web3.from_wei(worst_case, 'ether'):.6f} ETH (gas +20%, max fee)")
@@ -182,37 +289,54 @@ def main() -> None:
     if balance < worst_case:
         fail("the deployer balance is too low for the worst-case cost. Top it up with Sepolia ETH.")
     if not args.broadcast:
-        print("dry run only. Re-run with --broadcast to deploy.")
+        verb = "resume" if transactions else "deploy"
+        print(f"dry run only. Re-run with --broadcast to {verb}.")
         return
 
     # ---------------------------------------------------------------- broadcast
-    def send(label: str, tx_builder) -> dict:
+    def sign(label: str, tx_builder) -> dict:
+        nonce = next_nonce(w3.eth.get_transaction_count(deployer.address, "pending"), transactions)
         tx = tx_builder.build_transaction({
             "from": deployer.address,
-            "nonce": w3.eth.get_transaction_count(deployer.address, "pending"),
+            "nonce": nonce,
             "chainId": SEPOLIA,
             "maxFeePerGas": max_fee,
             "maxPriorityFeePerGas": tip,
         })
         tx["gas"] = int(tx["gas"] * 1.2)
-        tx_hash = w3.eth.send_raw_transaction(deployer.sign_transaction(tx).raw_transaction)
-        print(f"sent          {label:16} {tx_hash.to_0x_hex()}")
-        receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=600)
-        if receipt["status"] != 1:
-            fail(f"{label} reverted in {tx_hash.to_0x_hex()}")
-        print(f"mined         {label:16} block {receipt['blockNumber']}, gas {receipt['gasUsed']:,}")
-        return receipt
+        signed = deployer.sign_transaction(tx)
+        return {"hash": signed.hash.to_0x_hex(), "nonce": nonce, "raw": signed.raw_transaction.to_0x_hex()}
 
-    receipts = {"TestSGD": send("TestSGD", contract(arts["TestSGD"]).constructor())}
-    receipts["InvoiceRegistry"] = send("InvoiceRegistry", contract(arts["InvoiceRegistry"]).constructor())
-    receipts["InvoiceMarket"] = send("InvoiceMarket", contract(arts["InvoiceMarket"]).constructor(
-        receipts["InvoiceRegistry"]["contractAddress"], receipts["TestSGD"]["contractAddress"], treasury, FEE_BPS,
-        GRACE_PERIOD))
-    registry = contract(arts["InvoiceRegistry"], receipts["InvoiceRegistry"]["contractAddress"])
-    market_address = receipts["InvoiceMarket"]["contractAddress"]
-    receipts["setMarket"] = send("setMarket", registry.functions.setMarket(market_address))
+    def broadcast(label: str, tx: dict) -> None:
+        w3.eth.send_raw_transaction(tx["raw"])
+        print(f"sent          {label:16} {tx['hash']} (nonce {tx['nonce']})")
+
+    def wait(label: str, tx: dict) -> dict:
+        try:  # a lagging node may not know a transaction yet, so retry before sending it again
+            retry(lambda: w3.eth.get_transaction(tx["hash"]), attempts=5)
+        except TransactionNotFound:
+            try:  # the same signed bytes and nonce: if the first copy is mined after all, this one cannot be
+                broadcast(label, tx)
+            except Web3Exception as exc:  # for example "already known" or "nonce too low"
+                print(f"note          {label:16} the node refused the copy: {exc}")
+        return w3.eth.wait_for_transaction_receipt(tx["hash"], timeout=600)
+
+    def address(receipts: dict, name: str) -> str:
+        return receipts[name]["contractAddress"]
+
+    steps = (
+        ("TestSGD", lambda r: contract(arts["TestSGD"]).constructor()),
+        ("InvoiceRegistry", lambda r: contract(arts["InvoiceRegistry"]).constructor()),
+        ("InvoiceMarket", lambda r: contract(arts["InvoiceMarket"]).constructor(
+            address(r, "InvoiceRegistry"), address(r, "TestSGD"), treasury, FEE_BPS, GRACE_PERIOD)),
+        ("setMarket", lambda r: contract(arts["InvoiceRegistry"], address(r, "InvoiceRegistry"))
+            .functions.setMarket(address(r, "InvoiceMarket"))),
+    )
+    receipts = run_steps(steps, transactions, sign, broadcast, wait,
+                         lambda t: save_progress(PROGRESS_FILE, identity, t))
     verify_and_record(w3, arts, receipts)
-
+    PROGRESS_FILE.unlink(missing_ok=True)
+    print(f"removed       {PROGRESS_FILE.relative_to(ROOT)}")
 
 if __name__ == "__main__":
     main()
