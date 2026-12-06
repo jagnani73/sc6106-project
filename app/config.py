@@ -54,6 +54,9 @@ class Config:
     SYNC_CHUNK_BLOCKS = 5000
     SYNC_BACKGROUND_CHUNKS = 2
     SYNC_MAX_CHUNKS = 20
+    # Failed events one sync retries: few on page loads, more when the verifier forces a sync.
+    SYNC_BACKGROUND_RETRIES = 5
+    SYNC_FORCED_RETRIES = 100
     # The log scan stops this many blocks below the head, so a short reorganisation is not indexed.
     SYNC_CONFIRMATIONS = 2
     # Each scan first reads this many blocks below its cursor again. Stored events are skipped.

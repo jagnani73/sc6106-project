@@ -84,7 +84,8 @@ def run_sync():
         return jsonify({"configured": True, "skipped": True})
     try:
         result = sync(chain, cfg["SYNC_CHUNK_BLOCKS"], cfg["SYNC_MAX_CHUNKS" if force else "SYNC_BACKGROUND_CHUNKS"],
-                      cfg["SYNC_CONFIRMATIONS"], cfg["SYNC_OVERLAP_BLOCKS"])
+                      cfg["SYNC_CONFIRMATIONS"], cfg["SYNC_OVERLAP_BLOCKS"],
+                      cfg["SYNC_FORCED_RETRIES" if force else "SYNC_BACKGROUND_RETRIES"])
     except RPC_ERRORS as exc:  # node outages; other errors are bugs and reach the 500 handler
         current_app.logger.warning("sync failed: %r", exc)
         raise ApiError(502, NODE_DOWN) from exc

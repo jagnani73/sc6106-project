@@ -239,7 +239,7 @@ def _rebuild(e: DecodedEvent) -> None:
     """Replays every stored event of e's invoice or company in chain order. Each event runs in its own
     savepoint, so one failing event does not undo the others."""
     if e.name in INVOICE_EVENTS:
-        with db.session.begin_nested():  # a failed flush here must not roll back the whole batch
+        with db.session.begin_nested():  # keeps the transaction usable if this flush fails; the error still ends the batch
             inv = _invoice(e)
             if inv is not None:
                 inv.ask_price = inv.fee = inv.financier_wallet = inv.repaid_late = None
@@ -326,14 +326,18 @@ def failed_event_count() -> int:
     return db.session.scalar(db.select(func.count(ChainEvent.id)).where(ChainEvent.error.is_not(None)))
 
 
-def sync(chain: ChainService, chunk_blocks: int, max_chunks: int, confirmations: int = 0, overlap: int = 0) -> dict:
+def sync(chain: ChainService, chunk_blocks: int, max_chunks: int, confirmations: int = 0, overlap: int = 0,
+         retry_limit: int = RETRY_BATCH) -> dict:
     """Scans contract logs from the last synced block up to `confirmations` blocks below the chain head,
     so a short reorganisation at the head is not indexed by the scan.
 
     Each run first scans the last `overlap` blocks again. A load-balanced node that lags the one that
     reported the head can return no logs for its newest blocks; the next run then picks them up. The rescan
     also adds events of blocks that a reorganisation deeper than `confirmations` replaced, but it does not
-    remove events of the orphaned blocks. Events already stored are skipped and do not count as new."""
+    remove events of the orphaned blocks. Events already stored are skipped and do not count as new.
+
+    Then up to `retry_limit` failed events are retried. Page-load syncs pass a small limit, so that failures
+    which keep failing cannot hold the indexing lock on every page load."""
     state = db.session.get(SyncState, SYNC_KEY)
     if state is None:
         state = SyncState(key=SYNC_KEY, last_block=chain.start_block - 1)
@@ -354,7 +358,7 @@ def sync(chain: ChainService, chunk_blocks: int, max_chunks: int, confirmations:
     if state.last_block >= target:
         state.updated_at = datetime.now(timezone.utc)  # mark the check even when no block was new
         db.session.commit()
-    retry_failed()
+    retry_failed(retry_limit)
     return {"lastBlock": state.last_block, "latestBlock": latest, "safeBlock": target,
             "behind": max(target - state.last_block, 0), "applied": applied, "failedEvents": failed_event_count()}
 

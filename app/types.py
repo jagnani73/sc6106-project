@@ -33,13 +33,18 @@ class ExactDecimal(TypeDecorator):
     NUMERIC as a float). tSGD has 18 decimals. The contracts do not cap amounts, and 78 digits hold any
     uint256 wei value, so every amount the chain accepts fits."""
 
-    impl = Numeric(78, 18)
+    impl = Numeric
     cache_ok = True
 
+    def __init__(self, precision: int = 78, scale: int = 18):
+        super().__init__(precision=precision, scale=scale)
+
     def load_dialect_impl(self, dialect):
+        # Honour the precision given in a migration (ExactDecimal(38, 18) in the initial schema), so each
+        # revision creates the columns it describes.
         if dialect.name == "sqlite":
-            return dialect.type_descriptor(String(80))  # 78 digits and the decimal point
-        return dialect.type_descriptor(Numeric(78, 18))
+            return dialect.type_descriptor(String(self.impl.precision + 2))  # the digits and the decimal point
+        return dialect.type_descriptor(Numeric(self.impl.precision, self.impl.scale))
 
     def process_bind_param(self, value: Decimal | None, dialect):
         if value is None or dialect.name != "sqlite":

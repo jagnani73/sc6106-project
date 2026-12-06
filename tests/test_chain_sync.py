@@ -54,6 +54,19 @@ def test_sync_is_throttled_unless_admin_forces(client, chain, new_client):
     assert admin.post("/api/sync", json={"force": True}).get_json()["skipped"] is False
 
 
+def test_page_load_sync_retries_few_failed_events_and_forced_sync_more(app, client, chain, new_client, monkeypatch):
+    """Failures that keep failing must not hold the indexing lock for a long retry on every page load."""
+    limits = []
+    monkeypatch.setattr(indexer, "retry_failed", lambda limit: limits.append(limit))
+    chain.head = 110
+    client.post("/api/sync", json={})
+    admin = new_client()
+    sign_in(admin, ADMIN)
+    admin.post("/api/sync", json={"force": True})
+    assert limits == [app.config["SYNC_BACKGROUND_RETRIES"], app.config["SYNC_FORCED_RETRIES"]]
+    assert limits[0] < limits[1]
+
+
 def test_sync_scans_in_chunks(app, client, chain, new_client, monkeypatch):
     """A page-load sync scans few ranges inside the request; the verifier's forced sync scans more."""
     monkeypatch.setitem(app.config, "SYNC_CHUNK_BLOCKS", 10)
