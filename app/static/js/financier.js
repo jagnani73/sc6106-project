@@ -1,15 +1,15 @@
 /* global App */
 App.start(async () => {
-  if (!App.requireVerified(document.getElementById('financier'))) return;
+  if (!App.requireVerified(document.getElementById('financier'), true)) return;
   const { me } = App.state;
+  const suspended = me.company.status === 'suspended';
   let market = [];
   let portfolio = [];
-  let gracePeriod = 0;
+  const graceOf = {}; // token id -> grace period in seconds, fixed when the invoice was listed
 
   if (App.state.config.configured) {
     try {
       await App.connect();
-      gracePeriod = Number(await App.state.contracts.market.methods.gracePeriod().call());
     } catch (err) {
       App.toast(err.message, 'error');
     }
@@ -36,6 +36,10 @@ App.start(async () => {
 
   function renderMarket() {
     const rows = document.getElementById('market-rows');
+    if (suspended) {
+      rows.innerHTML = '<tr><td colspan="9" class="empty">Your company is suspended, so it cannot fund new invoices.</td></tr>';
+      return;
+    }
     if (!market.length) {
       rows.innerHTML = '<tr><td colspan="9" class="empty">No invoices are listed right now.</td></tr>';
       return;
@@ -77,7 +81,8 @@ App.start(async () => {
     }
     const now = Date.now() / 1000;
     rows.innerHTML = portfolio.map((inv, i) => {
-      const defaultable = inv.status === 'funded' && now > Date.parse(inv.dueAt) / 1000 + gracePeriod;
+      const grace = graceOf[inv.tokenId];
+      const defaultable = inv.status === 'funded' && grace !== undefined && now > Date.parse(inv.dueAt) / 1000 + grace;
       return `<tr>
         <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>
         <td>${App.party(inv.buyer)}</td>
@@ -91,7 +96,16 @@ App.start(async () => {
   }
 
   async function load() {
-    [market, portfolio] = await Promise.all([App.api('/invoices?view=market'), App.api('/invoices?view=financier')]);
+    [market, portfolio] = await Promise.all([
+      suspended ? Promise.resolve([]) : App.api('/invoices?view=market'),
+      App.api('/invoices?view=financier'),
+    ]);
+    const contract = App.state.contracts.market;
+    if (contract) {
+      await Promise.all(portfolio.filter((i) => i.status === 'funded').map(async (inv) => {
+        graceOf[inv.tokenId] = Number((await contract.methods.listings(inv.tokenId).call()).gracePeriod);
+      }));
+    }
     renderMarket();
     renderPortfolio();
   }

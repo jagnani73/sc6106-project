@@ -47,3 +47,8 @@ class Config:
     # Block range per eth_getLogs call, and the most ranges one sync request may scan.
     SYNC_CHUNK_BLOCKS = 5000
     SYNC_MAX_CHUNKS = 20
+    # The log scan stops this many blocks below the head, so a short reorganisation is not indexed.
+    SYNC_CONFIRMATIONS = 2
+
+    # Render terminates TLS at a proxy. Trust its X-Forwarded-* headers only when this is set.
+    BEHIND_PROXY = os.environ.get("BEHIND_PROXY", "0") == "1"

@@ -56,7 +56,7 @@ contract InvoiceMarketTest is Fixture {
     function listsConfirmedInvoice() public {
         supplier.list(1, ASK);
         Assert.equal(_status(1), LISTED, "invoice should be Listed");
-        (uint256 askPrice, uint16 feeBps,,, address fin) = market.listings(1);
+        (uint256 askPrice, uint16 feeBps,,,, address fin) = market.listings(1);
         Assert.equal(askPrice, ASK, "wrong ask price");
         Assert.equal(uint256(feeBps), uint256(FEE_BPS), "fee not snapshotted");
         Assert.equal(fin, address(0), "financier should be empty");
@@ -120,7 +120,7 @@ contract InvoiceMarketTest is Fixture {
         Assert.equal(token.balanceOf(address(supplier)), supplierBefore + ASK - FEE, "supplier proceeds wrong");
         Assert.equal(token.balanceOf(TREASURY), FEE, "treasury fee wrong");
         Assert.equal(token.balanceOf(address(financier)), financierBefore - ASK, "financier debit wrong");
-        (,,,, address fin) = market.listings(1);
+        (,,,,, address fin) = market.listings(1);
         Assert.equal(fin, address(financier), "financier not recorded");
     }
 
@@ -203,8 +203,70 @@ contract InvoiceMarketTest is Fixture {
         }
         supplier.delist(2);
         Assert.equal(_status(2), CONFIRMED, "delisted invoice should return to Confirmed");
-        (uint256 askPrice,,,,) = market.listings(2);
+        (uint256 askPrice,,,,,) = market.listings(2);
         Assert.equal(askPrice, uint256(0), "listing not cleared");
+    }
+
+    function termsAreFixedAtListing() public {
+        uint256 id = _newInvoice("INV-102", "doc-102"); // id 3
+        buyer.confirm(id);
+        supplier.list(id, ASK);
+        market.setFee(100, TREASURY);
+        market.setGracePeriod(1 days);
+
+        (, uint16 feeBps, uint64 grace,,,) = market.listings(id);
+        Assert.equal(uint256(feeBps), uint256(FEE_BPS), "fee changed after listing");
+        Assert.equal(uint256(grace), uint256(0), "grace period changed after listing");
+
+        uint256 treasuryBefore = token.balanceOf(TREASURY);
+        financier.approveMarket(ASK);
+        financier.fund(id, ASK);
+        Assert.equal(token.balanceOf(TREASURY) - treasuryBefore, FEE, "fee not charged at the listed rate");
+
+        market.setFee(FEE_BPS, TREASURY);
+        market.setGracePeriod(0);
+    }
+
+    function suspendedBuyerBlocksListingAndFunding() public {
+        uint256 id = _newInvoice("INV-103", "doc-103"); // id 4
+        buyer.confirm(id);
+        registry.setCompanyActive(address(buyer), false);
+        try supplier.list(id, ASK) {
+            Assert.ok(false, "listed an invoice owed by a suspended buyer");
+        } catch (bytes memory data) {
+            Assert.equal(_sel(data), bytes32(InvoiceMarket.NotActiveCompany.selector), "list: wrong revert");
+        }
+        registry.setCompanyActive(address(buyer), true);
+        supplier.list(id, ASK);
+
+        registry.setCompanyActive(address(buyer), false);
+        financier.approveMarket(ASK);
+        try financier.fund(id, ASK) {
+            Assert.ok(false, "funded an invoice owed by a suspended buyer");
+        } catch (bytes memory data) {
+            Assert.equal(_sel(data), bytes32(InvoiceMarket.NotActiveCompany.selector), "fund: wrong revert");
+        }
+        registry.setCompanyActive(address(buyer), true);
+    }
+
+    function suspendedSupplierBlocksFunding() public {
+        registry.setCompanyActive(address(supplier), false);
+        try financier.fund(4, ASK) {
+            Assert.ok(false, "funded an invoice of a suspended supplier");
+        } catch (bytes memory data) {
+            Assert.equal(_sel(data), bytes32(InvoiceMarket.NotActiveCompany.selector), "wrong revert");
+        }
+        registry.setCompanyActive(address(supplier), true);
+        financier.fund(4, ASK);
+        Assert.equal(_status(4), FUNDED, "funding should work once the supplier is restored");
+    }
+
+    function suspendedBuyerCanStillRepay() public {
+        registry.setCompanyActive(address(buyer), false);
+        buyer.approveMarket(FACE);
+        buyer.repay(4);
+        Assert.equal(_status(4), REPAID, "a suspended buyer must still be able to repay");
+        registry.setCompanyActive(address(buyer), true);
     }
 
     function feeIsCappedAndAdminOnly() public {

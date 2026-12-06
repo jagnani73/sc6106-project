@@ -1,6 +1,6 @@
 /* global App */
 App.start(async () => {
-  if (!App.requireVerified(document.getElementById('buyer'))) return;
+  if (!App.requireVerified(document.getElementById('buyer'), true)) return;
   const e = App.escape;
   let invoices = [];
 
@@ -50,8 +50,17 @@ App.start(async () => {
     }
     rows.innerHTML = invoices.map((inv, i) => {
       const overdue = ['funded', 'defaulted'].includes(inv.status) && Date.parse(inv.dueAt) < Date.now();
-      const buttons = (ACTIONS[inv.status] || [])
-        .map(([label, kind, cls]) => `<button class="${cls || ''}" data-i="${i}" data-kind="${kind}">${label}</button>`).join('');
+      // An invoice registered outside the app has no stored number or document to check. The registry only
+      // catches exact duplicates, so the buyer's confirmation is the last check against a re-numbered copy.
+      const unverifiable = inv.status === 'pending' && !inv.hasDocument;
+      const actions = (ACTIONS[inv.status] || []).filter(([, kind]) => !(unverifiable && kind === 'doc'));
+      const buttons = actions
+        .map(([label, kind, cls]) => {
+          const text = unverifiable && kind === 'confirm' ? 'Confirm without a document' : label;
+          const style = unverifiable && kind === 'confirm' ? 'secondary' : (cls || '');
+          return `<button class="${style}" data-i="${i}" data-kind="${kind}">${text}</button>`;
+        }).join('')
+        + (unverifiable ? '<small class="muted">No document is stored. Check this debt with the supplier first.</small>' : '');
       const payTo = inv.financier ? `<small class="muted">pays ${e(inv.financier.name || App.short(inv.financier.wallet))}</small>` : '';
       return `<tr>
         <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>

@@ -6,12 +6,12 @@ import {AccessControl} from "@openzeppelin/contracts@5.6.1/access/AccessControl.
 
 /// @title InvoiceRegistry
 /// @notice Registers verified companies and records each invoice as an ERC-721 token.
-/// @dev Blocks double financing. One invoice key (supplier UEN, buyer UEN, invoice number) and one
-///      document hash can back only one live invoice. A key is released only when the buyer rejects
-///      the invoice or the supplier cancels it before funding. Only the market contract can move a token.
+/// @dev Blocks double financing. One invoice key (supplier UEN, buyer UEN, invoice number) and one document
+///      key (supplier UEN, document hash) can back only one live invoice. A key is released only when the buyer
+///      rejects the invoice or the supplier cancels it before funding. The admin sets the market address once;
+///      after that, only the market can change financing status or move a token, and nobody can replace it.
 contract InvoiceRegistry is ERC721, AccessControl {
     bytes32 public constant VERIFIER_ROLE = keccak256("VERIFIER_ROLE");
-    bytes32 public constant MARKET_ROLE = keccak256("MARKET_ROLE");
 
     uint64 public constant MAX_TENOR = 365 days;
 
@@ -44,18 +44,21 @@ contract InvoiceRegistry is ERC721, AccessControl {
         bytes32 docHash;
     }
 
+    /// @notice The only contract allowed to change financing status and move tokens. Set once.
+    address public market;
     uint256 public nextTokenId = 1;
 
     mapping(address => Company) private _companies;
     mapping(bytes32 => address) public walletOfUen;
     mapping(uint256 => Invoice) private _invoices;
-    /// @notice Token id of the live invoice that holds a key, or 0.
+    /// @notice Token id of the live invoice that holds an invoice key, or 0.
     mapping(bytes32 => uint256) public tokenIdOfKey;
-    /// @notice Token id of the live invoice that holds a document hash, or 0.
-    mapping(bytes32 => uint256) public tokenIdOfDocHash;
+    /// @notice Token id of the live invoice that holds a document key, or 0.
+    mapping(bytes32 => uint256) public tokenIdOfDocKey;
 
     string private _baseTokenURI;
 
+    event MarketSet(address indexed market);
     event CompanyRegistered(address indexed wallet, bytes32 indexed uenHash, string name);
     event CompanyStatusChanged(address indexed wallet, bool active);
     event InvoiceCreated(
@@ -71,6 +74,8 @@ contract InvoiceRegistry is ERC721, AccessControl {
 
     error InvalidInput();
     error AlreadyRegistered();
+    error MarketAlreadySet();
+    error NotMarket();
     error NotActiveCompany(address account);
     error DuplicateInvoice(uint256 existingTokenId);
     error DuplicateDocument(uint256 existingTokenId);
@@ -80,9 +85,22 @@ contract InvoiceRegistry is ERC721, AccessControl {
     error InvalidStatus(Status current);
     error TransfersRestricted();
 
+    modifier onlyMarket() {
+        if (msg.sender != market) revert NotMarket();
+        _;
+    }
+
     constructor() ERC721("SC6106 Invoice", "INV") {
         _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
         _grantRole(VERIFIER_ROLE, msg.sender);
+    }
+
+    /// @notice Links the market contract. Callable once, so the admin can never take over financing later.
+    function setMarket(address market_) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (market != address(0)) revert MarketAlreadySet();
+        if (market_ == address(0)) revert InvalidInput();
+        market = market_;
+        emit MarketSet(market_);
     }
 
     // ---------------------------------------------------------------- companies
@@ -127,6 +145,12 @@ contract InvoiceRegistry is ERC721, AccessControl {
         return keccak256(abi.encode(supplierUenHash, buyerUenHash, invoiceNumberHash));
     }
 
+    /// @notice The duplicate-detection key of a document. Scoped to the supplier, so another company cannot
+    ///         block a supplier's document by registering the same hash first.
+    function docKeyOf(bytes32 supplierUenHash, bytes32 docHash) public pure returns (bytes32) {
+        return keccak256(abi.encode(supplierUenHash, docHash));
+    }
+
     /// @notice Records a new invoice and mints its token to the supplier (the caller).
     /// @param invoiceNumberHash keccak256 of the normalised invoice number. The number stays off-chain.
     /// @param docHash keccak256 of the invoice document.
@@ -147,8 +171,9 @@ contract InvoiceRegistry is ERC721, AccessControl {
         ) revert InvalidInput();
 
         bytes32 key = invoiceKeyOf(supplierCo.uenHash, buyerCo.uenHash, invoiceNumberHash);
+        bytes32 docKey = docKeyOf(supplierCo.uenHash, docHash);
         if (tokenIdOfKey[key] != 0) revert DuplicateInvoice(tokenIdOfKey[key]);
-        if (tokenIdOfDocHash[docHash] != 0) revert DuplicateDocument(tokenIdOfDocHash[docHash]);
+        if (tokenIdOfDocKey[docKey] != 0) revert DuplicateDocument(tokenIdOfDocKey[docKey]);
 
         tokenId = nextTokenId++;
         _invoices[tokenId] = Invoice({
@@ -162,7 +187,7 @@ contract InvoiceRegistry is ERC721, AccessControl {
             docHash: docHash
         });
         tokenIdOfKey[key] = tokenId;
-        tokenIdOfDocHash[docHash] = tokenId;
+        tokenIdOfDocKey[docKey] = tokenId;
         _mint(msg.sender, tokenId);
 
         emit InvoiceCreated(tokenId, msg.sender, buyer, faceValue, dueDate, key, docHash);
@@ -176,7 +201,7 @@ contract InvoiceRegistry is ERC721, AccessControl {
         _move(tokenId, inv, Status.Pending, Status.Confirmed);
     }
 
-    /// @notice The buyer disputes the invoice. Its key and document hash become free again.
+    /// @notice The buyer disputes the invoice. Its keys become free again.
     function rejectInvoice(uint256 tokenId) external {
         Invoice storage inv = _existing(tokenId);
         if (msg.sender != inv.buyer) revert NotBuyer();
@@ -184,7 +209,7 @@ contract InvoiceRegistry is ERC721, AccessControl {
         _release(inv);
     }
 
-    /// @notice The supplier withdraws an invoice before it is listed. Its key and document hash become free.
+    /// @notice The supplier withdraws an invoice before it is listed. Its keys become free again.
     function cancelInvoice(uint256 tokenId) external {
         Invoice storage inv = _existing(tokenId);
         if (msg.sender != inv.supplier) revert NotSupplier();
@@ -203,28 +228,28 @@ contract InvoiceRegistry is ERC721, AccessControl {
 
     // ---------------------------------------------------------------- market hooks
 
-    function markListed(uint256 tokenId) external onlyRole(MARKET_ROLE) {
+    function markListed(uint256 tokenId) external onlyMarket {
         _move(tokenId, _existing(tokenId), Status.Confirmed, Status.Listed);
     }
 
-    function markDelisted(uint256 tokenId) external onlyRole(MARKET_ROLE) {
+    function markDelisted(uint256 tokenId) external onlyMarket {
         _move(tokenId, _existing(tokenId), Status.Listed, Status.Confirmed);
     }
 
     /// @notice Moves the token from the supplier to the financier, who then receives the repayment.
-    function markFunded(uint256 tokenId, address financier) external onlyRole(MARKET_ROLE) {
+    function markFunded(uint256 tokenId, address financier) external onlyMarket {
         Invoice storage inv = _existing(tokenId);
         _move(tokenId, inv, Status.Listed, Status.Funded);
         _transfer(inv.supplier, financier, tokenId);
     }
 
-    function markRepaid(uint256 tokenId) external onlyRole(MARKET_ROLE) {
+    function markRepaid(uint256 tokenId) external onlyMarket {
         Invoice storage inv = _existing(tokenId);
         if (inv.status != Status.Funded && inv.status != Status.Defaulted) revert InvalidStatus(inv.status);
         _move(tokenId, inv, inv.status, Status.Repaid);
     }
 
-    function markDefaulted(uint256 tokenId) external onlyRole(MARKET_ROLE) {
+    function markDefaulted(uint256 tokenId) external onlyMarket {
         _move(tokenId, _existing(tokenId), Status.Funded, Status.Defaulted);
     }
 
@@ -249,16 +274,16 @@ contract InvoiceRegistry is ERC721, AccessControl {
 
     function _release(Invoice storage inv) private {
         delete tokenIdOfKey[inv.invoiceKey];
-        delete tokenIdOfDocHash[inv.docHash];
+        delete tokenIdOfDocKey[docKeyOf(_companies[inv.supplier].uenHash, inv.docHash)];
     }
 
     function _baseURI() internal view override returns (string memory) {
         return _baseTokenURI;
     }
 
-    /// @dev Mints pass. Every later transfer must come from a contract with MARKET_ROLE.
+    /// @dev Mints pass. Every later transfer must come from the market.
     function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
-        if (_ownerOf(tokenId) != address(0) && !hasRole(MARKET_ROLE, msg.sender)) revert TransfersRestricted();
+        if (_ownerOf(tokenId) != address(0) && msg.sender != market) revert TransfersRestricted();
         return super._update(to, tokenId, auth);
     }
 

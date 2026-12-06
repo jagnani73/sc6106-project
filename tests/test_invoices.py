@@ -5,7 +5,7 @@ import pytest
 from eth_account import Account
 from web3 import Web3
 
-from app.chain import invoice_key
+from app.chain import doc_key, invoice_key
 from tests.conftest import ADMIN, sign_in, tx, uen_hash, verify_company
 
 SGT = timezone(timedelta(hours=8))
@@ -151,10 +151,24 @@ def test_duplicate_invoice_number_is_blocked_and_counted(parties, chain, client)
 
 
 def test_duplicate_document_is_blocked(parties, chain):
-    chain.docs[bytes(Web3.keccak(PDF))] = 3
+    chain.docs[doc_key(bytes.fromhex(uen_hash("201912345A")[2:]), bytes(Web3.keccak(PDF)))] = 3
     response = draft(parties, number="INV-NEW")
     assert response.status_code == 409
     assert response.get_json()["kind"] == "document"
+
+
+def test_repeated_duplicate_uploads_count_once(parties, chain, client):
+    chain.docs[doc_key(bytes.fromhex(uen_hash("201912345A")[2:]), bytes(Web3.keccak(PDF)))] = 3
+    for _ in range(3):
+        assert draft(parties, number="INV-NEW").status_code == 409
+    assert client.get("/api/stats").get_json()["duplicateAttemptsBlocked"] == 1
+
+
+def test_node_outage_during_duplicate_check_is_a_502(parties, chain):
+    chain.node_down = True
+    response = draft(parties)
+    assert response.status_code == 502
+    assert "did not respond" in response.get_json()["error"]
 
 
 # ---------------------------------------------------------------- lifecycle
@@ -243,6 +257,56 @@ def test_invoice_created_outside_the_app_is_indexed(parties, chain):
     assert summary == [(9, "pending", "500", None)]
 
 
+def test_out_of_order_events_rebuild_in_chain_order(parties, chain, client):
+    """A confirm sent from Remix (block 110) reaches the server by log scan only after the in-app listing
+    (block 120) was reported through /api/tx. The invoice must end up listed, not confirmed."""
+    created = draft(parties).get_json()
+    register_on_chain(parties, chain, created)  # block 100
+    supplier = parties["supplier"]["client"]
+
+    confirm_hash = tx()
+    chain.logs.append(chain.event(*status_change(1, "pending", "confirmed"), confirm_hash, block=110))
+    chain.head = 120
+    list_hash = tx()
+    list_events = []
+    for spec in listed(parties, 9000):
+        contract = spec[2] if len(spec) > 2 else "registry"
+        list_events.append(chain.event(spec[0], spec[1], list_hash, block=120, contract=contract))
+    chain.mine(list_hash, *list_events)
+    supplier.post("/api/tx", json={"txHash": list_hash})
+    client.post("/api/sync", json={})  # now applies the older confirm event
+
+    inv = supplier.get(f"/api/invoices/{created['invoice']['id']}").get_json()
+    assert (inv["status"], inv["askPrice"]) == ("listed", "9000")
+    assert inv["confirmedAt"] is not None
+
+
+def test_invoice_created_arriving_last_is_rebuilt(parties, chain, client):
+    created = draft(parties).get_json()
+    later = tx()
+    chain.mine(later, chain.event(*status_change(1, "pending", "confirmed"), later, block=130))
+    parties["buyer"]["client"].post("/api/tx", json={"txHash": later})  # no invoice row yet: nothing to update
+
+    first = tx()
+    chain.logs.append(chain.event(*created_event(parties, created), first, block=120))
+    chain.logs.append(chain.event(*status_change(1, "none", "pending"), first, block=120))
+    chain.head = 130
+    client.post("/api/sync", json={})
+
+    inv = parties["supplier"]["client"].get(f"/api/invoices/{created['invoice']['id']}").get_json()
+    assert (inv["tokenId"], inv["status"], inv["invoiceNumber"]) == (1, "confirmed", "INV-2026-001")
+
+
+def test_amounts_stay_exact_beyond_28_digits(parties, chain):
+    wei = 123456789012123456789012345678  # 30 digits, possible only through Remix
+    mine_and_report(parties["supplier"]["client"], chain, ("InvoiceCreated", {
+        "tokenId": 7, "supplier": parties["supplier"]["wallet"], "buyer": parties["buyer"]["wallet"],
+        "faceValue": str(wei), "dueDate": 1_900_000_000, "invoiceKey": "0x" + "55" * 32,
+        "docHash": "0x" + "66" * 32}))
+    rows = parties["supplier"]["client"].get("/api/invoices?view=supplier").get_json()
+    assert rows[0]["faceValue"] == "123456789012.123456789012345678"
+
+
 def test_delist_clears_ask_price(parties, chain):
     created = draft(parties).get_json()
     register_on_chain(parties, chain, created)
@@ -277,8 +341,29 @@ def test_outsider_sees_invoice_only_while_listed(parties, chain):
 
 
 def test_buyer_does_not_see_drafts(parties):
-    draft(parties)
-    assert parties["buyer"]["client"].get("/api/invoices?view=buyer").get_json() == []
+    invoice_id = draft(parties).get_json()["invoice"]["id"]
+    buyer = parties["buyer"]["client"]
+    assert buyer.get("/api/invoices?view=buyer").get_json() == []
+    assert buyer.get(f"/api/invoices/{invoice_id}").status_code == 404
+    assert buyer.get(f"/api/invoices/{invoice_id}/document").status_code == 404
+
+
+def test_suspended_company_keeps_its_views_but_not_the_market(parties, chain):
+    h = tx()
+    chain.mine(h, chain.event("CompanyStatusChanged", {"wallet": parties["buyer"]["wallet"], "active": False}, h))
+    assert parties["supplier"]["client"].post("/api/tx", json={"txHash": h}).status_code == 200
+    buyer = parties["buyer"]["client"]
+    assert buyer.get("/api/invoices?view=buyer").status_code == 200
+    assert buyer.get("/api/invoices?view=financier").status_code == 200
+    assert buyer.get("/api/invoices?view=market").status_code == 403
+
+
+def test_delete_refuses_a_draft_that_is_already_on_chain(parties, chain):
+    created = draft(parties).get_json()
+    chain.keys[bytes.fromhex(created["invoice"]["invoiceKey"][2:])] = 5  # registered, not indexed yet
+    response = parties["supplier"]["client"].delete(f"/api/invoices/{created['invoice']['id']}")
+    assert response.status_code == 409
+    assert "already registered on-chain" in response.get_json()["error"]
 
 
 def test_all_view_is_admin_only(parties, new_client):

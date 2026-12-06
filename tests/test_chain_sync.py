@@ -61,6 +61,17 @@ def test_sync_scans_in_chunks(app, client, chain):
         app.config["SYNC_MAX_CHUNKS"] = 20
 
 
+def test_sync_stays_behind_the_head_by_the_confirmation_count(app, client, chain):
+    app.config["SYNC_CONFIRMATIONS"] = 2
+    try:
+        chain.head = 150
+        chain.logs = [registered(chain, 149, Account.create().address.lower(), "Too Recent Pte Ltd", "202300003F")]
+        result = client.post("/api/sync", json={}).get_json()
+        assert (result["lastBlock"], result["safeBlock"], result["applied"]) == (148, 148, 0)
+    finally:
+        app.config["SYNC_CONFIRMATIONS"] = 0
+
+
 def test_receipt_and_sync_do_not_double_apply(client, chain):
     account = Account.create()
     sign_in(client, account)

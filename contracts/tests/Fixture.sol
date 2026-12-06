@@ -31,7 +31,7 @@ abstract contract Fixture {
         token = new TestSGD();
         registry = new InvoiceRegistry();
         market = new InvoiceMarket(registry, token, TREASURY, FEE_BPS, 0);
-        registry.grantRole(registry.MARKET_ROLE(), address(market));
+        registry.setMarket(address(market));
 
         supplier = new Actor(registry, market, token);
         buyer = new Actor(registry, market, token);

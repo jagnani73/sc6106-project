@@ -16,7 +16,11 @@ def iso(value: datetime | None) -> str | None:
 
 
 def amount(value: Decimal | None) -> str | None:
-    return None if value is None else format(value.normalize(), "f")
+    """Exact decimal string without trailing zeros. Decimal.normalize() would round to 28 digits."""
+    if value is None:
+        return None
+    text = format(value, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def company_json(c: Company, full: bool = False) -> dict:

@@ -39,6 +39,7 @@ def test_message_binds_address_and_chain(client):
     message = client.post("/api/auth/nonce", json={"address": account.address}).get_json()["message"]
     assert account.address in message
     assert "Chain ID: 11155111" in message
+    assert "Version: 1" in message
     assert "Nonce: " in message
 
 

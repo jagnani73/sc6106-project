@@ -81,7 +81,9 @@ contract InvoiceRegistryTest is Fixture {
         Assert.equal(registry.ownerOf(id), address(supplier), "token not minted to supplier");
         Assert.equal(_status(id), PENDING, "new invoice should be Pending");
         Assert.equal(registry.tokenIdOfKey(_key("INV-001")), id, "key not recorded");
-        Assert.equal(registry.tokenIdOfDocHash(keccak256("doc-001")), id, "document hash not recorded");
+        Assert.equal(
+            registry.tokenIdOfDocKey(registry.docKeyOf(SUPPLIER_UEN, keccak256("doc-001"))), id, "document key not recorded"
+        );
         Assert.equal(registry.getInvoice(id).faceValue, FACE, "wrong face value");
     }
 
@@ -143,7 +145,10 @@ contract InvoiceRegistryTest is Fixture {
         }
         supplier.cancel(id);
         Assert.equal(_status(id), CANCELLED, "invoice should be Cancelled");
-        Assert.equal(registry.tokenIdOfDocHash(keccak256("doc-002")), uint256(0), "document hash not released");
+        Assert.equal(
+            registry.tokenIdOfDocKey(registry.docKeyOf(SUPPLIER_UEN, keccak256("doc-002"))), uint256(0),
+            "document key not released"
+        );
     }
 
     // ---------------------------------------------------------------- transfer and role guards
@@ -157,11 +162,29 @@ contract InvoiceRegistryTest is Fixture {
         Assert.equal(registry.ownerOf(1), address(supplier), "owner changed");
     }
 
-    function marketHooksNeedMarketRole() public {
+    function marketHooksOnlyAcceptTheMarket() public {
         try outsider.callMarkListed(1) {
             Assert.ok(false, "a non-market account changed invoice status");
         } catch (bytes memory data) {
-            Assert.equal(_sel(data), bytes32(IAccessControl.AccessControlUnauthorizedAccount.selector), "wrong revert");
+            Assert.equal(_sel(data), bytes32(InvoiceRegistry.NotMarket.selector), "wrong revert");
+        }
+    }
+
+    function marketCanBeSetOnlyOnce() public {
+        Assert.equal(registry.market(), address(market), "market not linked");
+        // The test contract is the registry admin, yet it cannot repoint the market to itself.
+        try registry.setMarket(address(this)) {
+            Assert.ok(false, "the admin replaced the market");
+        } catch (bytes memory data) {
+            Assert.equal(_sel(data), bytes32(InvoiceRegistry.MarketAlreadySet.selector), "wrong revert");
+        }
+    }
+
+    function adminCannotCallMarketHooks() public {
+        try registry.markListed(1) {
+            Assert.ok(false, "the admin changed financing status directly");
+        } catch (bytes memory data) {
+            Assert.equal(_sel(data), bytes32(InvoiceRegistry.NotMarket.selector), "wrong revert");
         }
     }
 
@@ -175,5 +198,16 @@ contract InvoiceRegistryTest is Fixture {
             Assert.equal(_sel(data), bytes32(InvoiceRegistry.NotActiveCompany.selector), "wrong revert");
         }
         registry.setCompanyActive(address(supplier), true);
+    }
+
+    /// @dev Runs last: it verifies the outsider. Document keys are per supplier, so another company that
+    ///      registers the same document hash first cannot block the real supplier.
+    function documentKeysArePerSupplier() public {
+        registry.registerCompany(address(outsider), keccak256("201500321C"), "Other Trading Pte Ltd");
+        outsider.createInvoice(
+            address(buyer), _numberHash("OTHER-1"), FACE, uint64(block.timestamp + 30 days), keccak256("doc-shared")
+        );
+        uint256 id = _newInvoice("INV-004", "doc-shared");
+        Assert.equal(registry.ownerOf(id), address(supplier), "the supplier was blocked by another company");
     }
 }

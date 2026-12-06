@@ -42,8 +42,9 @@ class FakeChain:
         self.configured = True
         self.start_block = 100
         self.head = 100
-        self.keys: dict[bytes, int] = {}
-        self.docs: dict[bytes, int] = {}
+        self.keys: dict[bytes, int] = {}  # invoice key -> live token id
+        self.docs: dict[bytes, int] = {}  # document key -> live token id
+        self.node_down = False
         self.receipts: dict[str, list[DecodedEvent] | None | Exception] = {}
         self.logs: list[DecodedEvent] = []
         self._log_index = count()
@@ -53,10 +54,12 @@ class FakeChain:
                 "explorerUrl": "https://sepolia.etherscan.io", "contracts": {}}
 
     def token_for_key(self, key: bytes) -> int:
+        if self.node_down:
+            raise ConnectionError("node unreachable")
         return self.keys.get(key, 0)
 
-    def token_for_doc(self, doc_hash: bytes) -> int:
-        return self.docs.get(doc_hash, 0)
+    def token_for_doc(self, doc_key: bytes) -> int:
+        return self.docs.get(doc_key, 0)
 
     def latest_block(self) -> int:
         return self.head
@@ -98,6 +101,7 @@ def app():
         "SESSION_COOKIE_SECURE": False,
         "ADMIN_WALLETS": [ADMIN.address.lower()],
         "SYNC_MIN_INTERVAL": 60,
+        "SYNC_CONFIRMATIONS": 0,
     })
     with app.app_context():
         db.drop_all()

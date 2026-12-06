@@ -172,6 +172,8 @@ const App = (() => {
       if (!result.pending) return result;
       await new Promise((r) => setTimeout(r, 2500));
     }
+    // The server's node can lag behind MetaMask's. The background sync picks the transaction up later.
+    toast('The transaction is on-chain, but the server has not indexed it yet. Refresh the page in a minute.');
     return null;
   }
 
@@ -333,15 +335,17 @@ const App = (() => {
     }
   }
 
-  // Shows `el` only when the signed-in wallet has a verified company. Returns true if it does.
-  function requireVerified(el) {
-    const msg = !state.me
-      ? 'Connect your wallet and sign in to continue.'
-      : !state.me.company
-        ? 'Your wallet has no company yet. <a href="/onboard">Apply for verification</a>.'
-        : state.me.company.status !== 'verified'
-          ? `Your company is <strong>${escape(state.me.company.status)}</strong>. <a href="/onboard">See your application</a>.`
-          : null;
+  // Shows `el` only when the signed-in wallet has a verified company (or a suspended one, if allowed: the
+  // contracts still let a suspended company repay and mark defaults). Returns true if it may continue.
+  function requireVerified(el, allowSuspended = false) {
+    const status = state.me && state.me.company && state.me.company.status;
+    const ok = status === 'verified' || (allowSuspended && status === 'suspended');
+    const msg = ok ? null
+      : !state.me
+        ? 'Connect your wallet and sign in to continue.'
+        : !state.me.company
+          ? 'Your wallet has no company yet. <a href="/onboard">Apply for verification</a>.'
+          : `Your company is <strong>${escape(status)}</strong>. <a href="/onboard">See your application</a>.`;
     if (msg) {
       el.innerHTML = `<article>${msg}</article>`;
       return false;

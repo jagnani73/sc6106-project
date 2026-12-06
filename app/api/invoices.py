@@ -11,7 +11,7 @@ from web3 import Web3
 
 from ..auth import (ApiError, company_of, current_wallet, is_admin, login_required, normalise_wallet,
                     verified_required)
-from ..chain import get_chain, invoice_key, to_hex
+from ..chain import doc_key, get_chain, invoice_key, to_hex
 from ..extensions import db
 from ..models import ChainEvent, DuplicateAttempt, Invoice
 from . import bp
@@ -20,7 +20,6 @@ from .serialize import amount, company_names, invoice_json, iso
 SGT = timezone(timedelta(hours=8))
 MAX_TENOR_DAYS = 365
 MAX_FACE_VALUE = Decimal("1000000000")
-WEI = Decimal(10) ** 18
 # Accepted document types and the leading bytes (file signature) each must start with.
 ALLOWED_TYPES = {
     "application/pdf": b"%PDF-",
@@ -58,11 +57,28 @@ def _parse_amount(value: str) -> Decimal:
 def can_view_details(inv: Invoice, wallet: str | None) -> bool:
     if not wallet:
         return False
-    if is_admin(wallet) or wallet in (inv.supplier_wallet, inv.buyer_wallet, inv.financier_wallet):
+    if is_admin(wallet) or wallet == inv.supplier_wallet:
+        return True
+    if inv.status == "draft":
+        return False  # a draft is the supplier's until it is on-chain
+    if wallet in (inv.buyer_wallet, inv.financier_wallet):
         return True
     # Verified financiers may inspect a listed invoice before they fund it.
     company = company_of(wallet)
     return inv.status == "listed" and company is not None and company.status == "verified"
+
+
+def _live_tokens(invoice_key_value: bytes, doc_key_value: bytes) -> list[tuple[str, int]]:
+    """Live invoices that already hold this invoice key or document key, read from the registry."""
+    chain = get_chain()
+    if not chain.configured:
+        return []
+    try:
+        found = (("invoice_number", chain.token_for_key(invoice_key_value)),
+                 ("document", chain.token_for_doc(doc_key_value)))
+    except Exception as exc:  # RPC outage
+        raise ApiError(502, "The blockchain node did not respond. Try again shortly.") from exc
+    return [(kind, token) for kind, token in found if token]
 
 
 def _get_visible(invoice_id: int) -> Invoice:
@@ -110,19 +126,16 @@ def create_invoice():
     number_hash = bytes(Web3.keccak(text=number))
     doc_hash = bytes(Web3.keccak(document))
 
-    key = invoice_key(bytes.fromhex(supplier.uen_hash[2:]), bytes.fromhex(buyer.uen_hash[2:]), number_hash)
-    chain = get_chain()
-    if chain.configured:
-        checks = (("invoice_number", chain.token_for_key(key)), ("document", chain.token_for_doc(doc_hash)))
-        for kind, existing in checks:
-            if existing:
-                db.session.add(DuplicateAttempt(
-                    supplier_wallet=supplier.wallet, buyer_wallet=buyer.wallet, kind=kind, existing_token_id=existing
-                ))
-                db.session.commit()
-                what = "invoice number" if kind == "invoice_number" else "document"
-                raise ApiError(409, f"This {what} already backs live invoice #{existing}. "
-                                    "It cannot be financed twice.", existingTokenId=existing, kind=kind)
+    supplier_uen = bytes.fromhex(supplier.uen_hash[2:])
+    key = invoice_key(supplier_uen, bytes.fromhex(buyer.uen_hash[2:]), number_hash)
+    for kind, existing in _live_tokens(key, doc_key(supplier_uen, doc_hash))[:1]:
+        db.session.add(DuplicateAttempt(
+            supplier_wallet=supplier.wallet, buyer_wallet=buyer.wallet, kind=kind, existing_token_id=existing
+        ))
+        db.session.commit()
+        what = "invoice number" if kind == "invoice_number" else "document"
+        raise ApiError(409, f"This {what} already backs live invoice #{existing}. It cannot be financed twice.",
+                       existingTokenId=existing, kind=kind)
 
     inv = Invoice(
         supplier_wallet=supplier.wallet, buyer_wallet=buyer.wallet, invoice_number=number,
@@ -138,7 +151,7 @@ def create_invoice():
         "createArgs": {
             "buyer": Web3.to_checksum_address(buyer.wallet),
             "invoiceNumberHash": inv.invoice_number_hash,
-            "faceValueWei": str(int(face_value * WEI)),
+            "faceValueWei": str(int(face_value * 100) * 10**16),  # exact: the face value has at most 2 decimals
             "dueDate": int(inv.due_at.timestamp()),
             "docHash": inv.doc_hash,
         },
@@ -149,7 +162,9 @@ def create_invoice():
 @login_required
 def list_invoices():
     """view=supplier|buyer|financier: invoices where I hold that role. view=market: listed invoices.
-    view=all: every invoice (verifier only, with or without a company of its own)."""
+    view=all: every invoice (verifier only, with or without a company of its own).
+
+    A suspended company keeps its own views: the contracts still let it repay and mark defaults."""
     wallet = current_wallet()
     view = request.args.get("view", "supplier")
     if view == "all":
@@ -157,7 +172,8 @@ def list_invoices():
             raise ApiError(403, "Only the platform verifier can list every invoice.")
     else:
         company = company_of(wallet)
-        if company is None or company.status != "verified":
+        allowed = ("verified",) if view == "market" else ("verified", "suspended")
+        if company is None or company.status not in allowed:
             raise ApiError(403, "Your company must be verified first.")
     query = select(Invoice).order_by(Invoice.created_at.desc())
     if view == "supplier":
@@ -209,6 +225,11 @@ def delete_draft(invoice_id):
         raise ApiError(404, "No such invoice.")
     if inv.status != "draft":
         raise ApiError(409, "Only drafts that are not on-chain can be deleted.")
+    # The server may not have indexed a registration yet. Ask the registry before deleting the only copy
+    # of the invoice number and document.
+    supplier_uen = bytes.fromhex(company_of(inv.supplier_wallet).uen_hash[2:])
+    if _live_tokens(bytes.fromhex(inv.invoice_key[2:]), doc_key(supplier_uen, bytes.fromhex(inv.doc_hash[2:]))):
+        raise ApiError(409, "This invoice is already registered on-chain. Refresh in a minute instead of deleting it.")
     db.session.delete(inv)
     db.session.commit()
     return jsonify({"ok": True})

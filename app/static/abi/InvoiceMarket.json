@@ -636,6 +636,11 @@
       },
       {
         "internalType": "uint64",
+        "name": "gracePeriod",
+        "type": "uint64"
+      },
+      {
+        "internalType": "uint64",
         "name": "listedAt",
         "type": "uint64"
       },

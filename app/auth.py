@@ -41,6 +41,7 @@ def build_sign_in_message(address: str) -> dict:
         f"{Web3.to_checksum_address(address)}\n\n"
         "Sign in to the SC6106 invoice financing DApp. This signature does not send a transaction or cost gas.\n\n"
         f"URI: {request.host_url.rstrip('/')}\n"
+        "Version: 1\n"
         f"Chain ID: {current_app.config['CHAIN_ID']}\n"
         f"Nonce: {nonce}\n"
         f"Issued At: {issued.isoformat(timespec='seconds')}"

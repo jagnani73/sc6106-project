@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 
 from .chain import ChainService, DecodedEvent
@@ -14,11 +15,11 @@ from .models import ChainEvent, Company, Invoice, SyncState
 log = logging.getLogger(__name__)
 STATUS_NAMES = ["none", "pending", "confirmed", "rejected", "cancelled", "listed", "funded", "repaid", "defaulted"]
 SYNC_KEY = "events"
-WEI = Decimal(10) ** 18
 
 
 def from_wei(value) -> Decimal:
-    return Decimal(int(value)) / WEI
+    """Exact: building a Decimal from a string never rounds, while division rounds to 28 digits."""
+    return Decimal(f"{int(value)}e-18")
 
 
 def _invoice(event: DecodedEvent) -> Invoice | None:
@@ -64,20 +65,22 @@ def _invoice_created(e: DecodedEvent) -> None:
     """Links the matching draft to its token. A draft matches only if every on-chain term equals it, so a
     token can never show off-chain details (number, document, description) that its key does not back."""
     a = e.args
-    face_value = from_wei(a["faceValue"])
-    due_at = datetime.fromtimestamp(int(a["dueDate"]), tz=timezone.utc)
-    draft = db.session.execute(
-        db.select(Invoice)
-        .filter_by(doc_hash=a["docHash"], supplier_wallet=a["supplier"], buyer_wallet=a["buyer"],
-                   invoice_key=a["invoiceKey"], token_id=None, status="draft")
-        .order_by(Invoice.created_at.desc())
-    ).scalars().first()
-    if draft is not None and (draft.face_value != face_value or draft.due_at != due_at):
-        draft = None
-    inv = draft or Invoice(supplier_wallet=a["supplier"], buyer_wallet=a["buyer"], doc_hash=a["docHash"],
-                           invoice_key=a["invoiceKey"], face_value=face_value, due_at=due_at)
-    if draft is None:
-        db.session.add(inv)
+    inv = _invoice(e)  # set when the invoice is rebuilt from its events
+    if inv is None:
+        face_value = from_wei(a["faceValue"])
+        due_at = datetime.fromtimestamp(int(a["dueDate"]), tz=timezone.utc)
+        draft = db.session.execute(
+            db.select(Invoice)
+            .filter_by(doc_hash=a["docHash"], supplier_wallet=a["supplier"], buyer_wallet=a["buyer"],
+                       invoice_key=a["invoiceKey"], token_id=None, status="draft")
+            .order_by(Invoice.created_at.desc())
+        ).scalars().first()
+        if draft is not None and (draft.face_value != face_value or draft.due_at != due_at):
+            draft = None
+        inv = draft or Invoice(supplier_wallet=a["supplier"], buyer_wallet=a["buyer"], doc_hash=a["docHash"],
+                               invoice_key=a["invoiceKey"], face_value=face_value, due_at=due_at)
+        if draft is None:
+            db.session.add(inv)
     inv.token_id = int(a["tokenId"])
     inv.status = "pending"  # createInvoice always starts an invoice in Pending
     inv.registered_at = e.block_time
@@ -137,6 +140,39 @@ HANDLERS = {
     "InvoiceFunded": _invoice_funded,
     "InvoiceRepaid": _invoice_repaid,
 }
+INVOICE_EVENTS = frozenset(name for name in HANDLERS if name.startswith("Invoice"))
+
+
+def _decoded(row: ChainEvent) -> DecodedEvent:
+    return DecodedEvent(contract=row.contract, name=row.name, args=row.args, tx_hash=row.tx_hash,
+                        log_index=row.log_index, block_number=row.block_number, block_time=row.block_time)
+
+
+def _later_invoice_event_stored(token_id: int, e: DecodedEvent) -> bool:
+    return db.session.execute(
+        db.select(ChainEvent.id).where(
+            ChainEvent.token_id == token_id,
+            ChainEvent.name.in_(INVOICE_EVENTS),
+            or_(ChainEvent.block_number > e.block_number,
+                and_(ChainEvent.block_number == e.block_number, ChainEvent.log_index > e.log_index)),
+        )
+    ).first() is not None
+
+
+def _rebuild_invoice(token_id: int) -> None:
+    """Replays every stored event of one token in chain order. Events can arrive out of order (a receipt
+    reported through /api/tx before a log scan reaches an earlier transaction), and the handlers assume
+    chain order, so a late arrival rebuilds the invoice instead of overwriting newer state."""
+    inv = db.session.execute(db.select(Invoice).filter_by(token_id=token_id)).scalar_one_or_none()
+    if inv is not None:
+        inv.ask_price = inv.fee = inv.financier_wallet = inv.repaid_late = None
+        inv.confirmed_at = inv.listed_at = inv.funded_at = inv.settled_at = None
+    rows = db.session.execute(
+        db.select(ChainEvent).where(ChainEvent.token_id == token_id, ChainEvent.name.in_(INVOICE_EVENTS))
+        .order_by(ChainEvent.block_number, ChainEvent.log_index)
+    ).scalars().all()
+    for row in rows:
+        HANDLERS[row.name](_decoded(row))
 
 
 # ---------------------------------------------------------------- entry points
@@ -175,10 +211,15 @@ def _apply_once(events: list[DecodedEvent]) -> int:
         db.session.flush()  # a duplicate (tx_hash, log_index) raises here and goes to the retry in apply_events
         handler = HANDLERS.get(e.name)
         if handler:
+            out_of_order = (token_id is not None and e.name in INVOICE_EVENTS
+                            and _later_invoice_event_stored(int(token_id), e))
             # A failing handler must not stall indexing: keep the event, undo only its effects, and log it.
             try:
                 with db.session.begin_nested():
-                    handler(e)
+                    if out_of_order:
+                        _rebuild_invoice(int(token_id))
+                    else:
+                        handler(e)
             except Exception:
                 log.exception("Handler for %s in %s (log %s) failed", e.name, e.tx_hash, e.log_index)
         new += 1
@@ -186,28 +227,30 @@ def _apply_once(events: list[DecodedEvent]) -> int:
     return new
 
 
-def sync(chain: ChainService, chunk_blocks: int, max_chunks: int) -> dict:
-    """Scans contract logs from the last synced block towards the chain head."""
+def sync(chain: ChainService, chunk_blocks: int, max_chunks: int, confirmations: int = 0) -> dict:
+    """Scans contract logs from the last synced block up to `confirmations` blocks below the chain head,
+    so a short reorganisation at the head is not indexed by the scan."""
     state = db.session.get(SyncState, SYNC_KEY)
     if state is None:
         state = SyncState(key=SYNC_KEY, last_block=chain.start_block - 1)
         db.session.add(state)
         db.session.commit()
     latest = chain.latest_block()
+    target = latest - confirmations
     applied = 0
     for _ in range(max_chunks):
         start = state.last_block + 1
-        if start > latest:
+        if start > target:
             break
-        end = min(start + chunk_blocks - 1, latest)
+        end = min(start + chunk_blocks - 1, target)
         applied += apply_events(chain.events_between(start, end))
         state.last_block = end
         db.session.commit()
-    if state.last_block >= latest:
+    if state.last_block >= target:
         state.updated_at = datetime.now(timezone.utc)  # mark the check even when no block was new
         db.session.commit()
-    return {"lastBlock": state.last_block, "latestBlock": latest, "behind": latest - state.last_block,
-            "applied": applied}
+    return {"lastBlock": state.last_block, "latestBlock": latest, "safeBlock": target,
+            "behind": max(target - state.last_block, 0), "applied": applied}
 
 
 def sync_due(min_interval: int) -> bool:

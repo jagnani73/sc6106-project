@@ -1,8 +1,12 @@
 /* global App */
 App.start(async () => {
-  if (!App.requireVerified(document.getElementById('supplier'))) return;
+  if (!App.requireVerified(document.getElementById('supplier'), true)) return;
   const { me } = App.state;
   const e = App.escape;
+  if (me.company.status === 'suspended') {
+    // A suspended company cannot register or list invoices, but it can still see and withdraw its own.
+    document.querySelector('#supplier details').outerHTML = '<article>Your company is suspended, so it cannot register new invoices.</article>';
+  }
   // The server checks dates in Singapore time (UTC+8).
   const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   const form = document.getElementById('new-invoice');

@@ -17,19 +17,23 @@ App.start(async () => {
   // ---------------------------------------------------------------- deployment checks and settings
 
   async function loadChecks() {
-    const [marketRole, verifierRole, adminRole] = await Promise.all([
-      registry.methods.MARKET_ROLE().call(), registry.methods.VERIFIER_ROLE().call(), market.methods.DEFAULT_ADMIN_ROLE().call(),
+    const [linkedMarket, verifierRole, adminRole] = await Promise.all([
+      registry.methods.market().call(), registry.methods.VERIFIER_ROLE().call(), market.methods.DEFAULT_ADMIN_ROLE().call(),
     ]);
-    const [marketHasRole, iAmVerifier, iAmMarketAdmin] = await Promise.all([
-      registry.methods.hasRole(marketRole, market.options.address).call(),
+    const [iAmVerifier, iAmMarketAdmin] = await Promise.all([
       registry.methods.hasRole(verifierRole, App.state.account).call(),
       market.methods.hasRole(adminRole, App.state.account).call(),
     ]);
+    const unset = /^0x0{40}$/i.test(linkedMarket);
+    const marketLinked = linkedMarket.toLowerCase() === market.options.address.toLowerCase();
     const tick = (ok) => (ok ? '<span class="badge verified">yes</span>' : '<span class="badge rejected">no</span>');
+    // setMarket works once. If the registry points elsewhere, this deployment cannot be fixed: redeploy.
+    const marketAction = marketLinked ? ''
+      : unset ? '<button id="set-market">Link market (one time)</button>'
+        : `Linked to ${App.addressLink(linkedMarket)}. Redeploy the registry.`;
     document.getElementById('checks').innerHTML = `
       <table class="data"><tbody>
-        <tr><td>Market contract has MARKET_ROLE on the registry</td><td>${tick(marketHasRole)}</td>
-          <td>${marketHasRole ? '' : '<button id="grant-market">Grant role</button>'}</td></tr>
+        <tr><td>Registry is linked to this market contract</td><td>${tick(marketLinked)}</td><td>${marketAction}</td></tr>
         <tr><td>Connected wallet has VERIFIER_ROLE</td><td>${tick(iAmVerifier)}</td><td></td></tr>
         <tr><td>Connected wallet is market admin</td><td>${tick(iAmMarketAdmin)}</td><td></td></tr>
         <tr><td>Contracts</td><td colspan="2">
@@ -39,10 +43,10 @@ App.start(async () => {
       </tbody></table>
       <button id="force-sync" class="secondary outline">Sync events now</button>`;
     document.getElementById('checks').removeAttribute('aria-busy');
-    const grant = document.getElementById('grant-market');
-    if (grant) {
-      grant.onclick = () => App.action(grant, async () => {
-        await App.send('Grant MARKET_ROLE', registry.methods.grantRole(marketRole, market.options.address));
+    const link = document.getElementById('set-market');
+    if (link) {
+      link.onclick = () => App.action(link, async () => {
+        await App.send('Link market', registry.methods.setMarket(market.options.address));
         await loadChecks();
       });
     }
@@ -61,12 +65,12 @@ App.start(async () => {
     const el = document.getElementById('settings');
     el.innerHTML = `
       <form id="fee-form" class="grid">
-        <label>Platform fee (basis points, 500 at most) <input name="fee" type="number" min="0" max="500" value="${Number(feeBps)}"></label>
+        <label>Platform fee for new listings (basis points, 500 at most) <input name="fee" type="number" min="0" max="500" value="${Number(feeBps)}"></label>
         <label>Treasury wallet <input name="treasury" value="${e(treasury)}"></label>
         <label>&nbsp;<button type="submit">Update fee</button></label>
       </form>
       <form id="grace-form" class="grid">
-        <label>Grace period before default (hours, 720 at most) <input name="hours" type="number" min="0" max="720" step="0.25" value="${Number(grace) / 3600}"></label>
+        <label>Grace period before default, for new listings (hours, 720 at most) <input name="hours" type="number" min="0" max="720" step="0.25" value="${Number(grace) / 3600}"></label>
         <label>&nbsp;<button type="submit">Update grace period</button></label>
         <label>Market is ${paused ? '<strong>paused</strong>' : 'open'}
           <button type="button" id="pause-btn" class="${paused ? '' : 'secondary'}">${paused ? 'Unpause' : 'Pause new listings and funding'}</button></label>

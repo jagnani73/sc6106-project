@@ -25,12 +25,15 @@ contract InvoiceMarket is AccessControl, Pausable, ReentrancyGuard {
     IERC20 public immutable token;
 
     address public treasury;
+    /// @notice Fee and grace period for new listings. Each listing keeps the values it was listed with.
     uint16 public feeBps;
     uint64 public gracePeriod;
 
+    /// @dev feeBps and gracePeriod are copied at listing, so later admin changes cannot alter agreed terms.
     struct Listing {
         uint256 askPrice;
         uint16 feeBps;
+        uint64 gracePeriod;
         uint64 listedAt;
         uint64 fundedAt;
         address financier;
@@ -78,6 +81,7 @@ contract InvoiceMarket is AccessControl, Pausable, ReentrancyGuard {
         InvoiceRegistry.Invoice memory inv = registry.getInvoice(tokenId);
         if (inv.supplier != msg.sender) revert NotSupplier();
         if (!registry.isActiveCompany(msg.sender)) revert NotActiveCompany(msg.sender);
+        if (!registry.isActiveCompany(inv.buyer)) revert NotActiveCompany(inv.buyer);
         if (askPrice == 0 || askPrice >= inv.faceValue) revert InvalidPrice();
         if (inv.dueDate <= block.timestamp) revert InvoiceMatured();
 
@@ -85,6 +89,7 @@ contract InvoiceMarket is AccessControl, Pausable, ReentrancyGuard {
         listings[tokenId] = Listing({
             askPrice: askPrice,
             feeBps: feeBps,
+            gracePeriod: gracePeriod,
             listedAt: uint64(block.timestamp),
             fundedAt: 0,
             financier: address(0)
@@ -110,6 +115,7 @@ contract InvoiceMarket is AccessControl, Pausable, ReentrancyGuard {
         if (msg.sender == inv.supplier || msg.sender == inv.buyer) revert SelfDealing();
         if (!registry.isActiveCompany(msg.sender)) revert NotActiveCompany(msg.sender);
         if (!registry.isActiveCompany(inv.supplier)) revert NotActiveCompany(inv.supplier);
+        if (!registry.isActiveCompany(inv.buyer)) revert NotActiveCompany(inv.buyer);
         if (inv.dueDate <= block.timestamp) revert InvoiceMatured();
         uint256 price = listing.askPrice;
         if (price > maxPrice) revert PriceAboveMax(price, maxPrice);
@@ -128,7 +134,7 @@ contract InvoiceMarket is AccessControl, Pausable, ReentrancyGuard {
     function markDefault(uint256 tokenId) external {
         InvoiceRegistry.Invoice memory inv = registry.getInvoice(tokenId);
         if (registry.ownerOf(tokenId) != msg.sender) revert NotHolder();
-        uint256 defaultableAt = uint256(inv.dueDate) + gracePeriod;
+        uint256 defaultableAt = uint256(inv.dueDate) + listings[tokenId].gracePeriod;
         if (block.timestamp <= defaultableAt) revert NotOverdue(defaultableAt);
         registry.markDefaulted(tokenId);
         emit InvoiceDefaulted(tokenId, inv.buyer, msg.sender);

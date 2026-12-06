@@ -55,7 +55,8 @@ def run_sync():
     if not force and not sync_due(current_app.config["SYNC_MIN_INTERVAL"]):
         return jsonify({"configured": True, "skipped": True})
     try:
-        result = sync(chain, current_app.config["SYNC_CHUNK_BLOCKS"], current_app.config["SYNC_MAX_CHUNKS"])
+        result = sync(chain, current_app.config["SYNC_CHUNK_BLOCKS"], current_app.config["SYNC_MAX_CHUNKS"],
+                      current_app.config["SYNC_CONFIRMATIONS"])
     except Exception as exc:  # RPC outages must not break page loads
         current_app.logger.warning("sync failed: %s", exc)
         raise ApiError(502, "The blockchain node did not respond. Try again shortly.") from exc
@@ -104,6 +105,10 @@ def stats():
         "avgDaysPaidEarly": _mean([(i.due_at - i.funded_at).total_seconds() / 86400 for i in financed]),
         "repaymentRatePct": round(repaid / (repaid + defaulted) * 100, 2) if repaid + defaulted else None,
         "lateRepayments": sum(1 for i in invoices if i.repaid_late),
-        "duplicateAttemptsBlocked": db.session.scalar(select(func.count(DuplicateAttempt.id))),
+        # Distinct (supplier, kind, live invoice), so repeating the same upload does not inflate the figure.
+        "duplicateAttemptsBlocked": db.session.scalar(select(func.count()).select_from(
+            select(DuplicateAttempt.supplier_wallet, DuplicateAttempt.kind, DuplicateAttempt.existing_token_id)
+            .distinct().subquery()
+        )),
         "verifiedCompanies": db.session.scalar(select(func.count(Company.id)).where(Company.status == "verified")),
     })

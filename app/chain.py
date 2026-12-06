@@ -103,8 +103,8 @@ class ChainService:
     def token_for_key(self, invoice_key: bytes) -> int:
         return self.contracts["registry"].functions.tokenIdOfKey(invoice_key).call()
 
-    def token_for_doc(self, doc_hash: bytes) -> int:
-        return self.contracts["registry"].functions.tokenIdOfDocHash(doc_hash).call()
+    def token_for_doc(self, doc_key_value: bytes) -> int:
+        return self.contracts["registry"].functions.tokenIdOfDocKey(doc_key_value).call()
 
     # ------------------------------------------------------------ events
 
@@ -157,6 +157,11 @@ class ChainService:
 def invoice_key(supplier_uen_hash: bytes, buyer_uen_hash: bytes, number_hash: bytes) -> bytes:
     """Same value as InvoiceRegistry.invoiceKeyOf: keccak256(abi.encode(bytes32, bytes32, bytes32))."""
     return bytes(Web3.keccak(supplier_uen_hash + buyer_uen_hash + number_hash))
+
+
+def doc_key(supplier_uen_hash: bytes, doc_hash: bytes) -> bytes:
+    """Same value as InvoiceRegistry.docKeyOf: keccak256(abi.encode(bytes32, bytes32))."""
+    return bytes(Web3.keccak(supplier_uen_hash + doc_hash))
 
 
 def init_chain(app) -> None:
