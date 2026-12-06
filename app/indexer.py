@@ -149,6 +149,11 @@ HANDLERS = {
     "InvoiceRepaid": _invoice_repaid,
 }
 INVOICE_EVENTS = frozenset(name for name in HANDLERS if name.startswith("Invoice"))
+COMPANY_EVENTS = frozenset(name for name in HANDLERS if name.startswith("Company"))
+
+# Events can arrive out of chain order: a receipt reported through /api/tx can come before a log scan reaches
+# an earlier transaction. The handlers assume chain order, so when an event arrives after a later event of
+# the same subject (one invoice, or one company wallet), the subject is rebuilt from all its stored events.
 
 
 def _decoded(row: ChainEvent) -> DecodedEvent:
@@ -156,30 +161,32 @@ def _decoded(row: ChainEvent) -> DecodedEvent:
                         log_index=row.log_index, block_number=row.block_number, block_time=row.block_time)
 
 
-def _later_invoice_event_stored(token_id: int, e: DecodedEvent) -> bool:
-    return db.session.execute(
-        db.select(ChainEvent.id).where(
-            ChainEvent.token_id == token_id,
-            ChainEvent.name.in_(INVOICE_EVENTS),
-            or_(ChainEvent.block_number > e.block_number,
-                and_(ChainEvent.block_number == e.block_number, ChainEvent.log_index > e.log_index)),
-        )
-    ).first() is not None
+def _subject_events(e: DecodedEvent, after: DecodedEvent | None = None) -> list[ChainEvent]:
+    """Stored events about the same invoice or company as `e`, in chain order (only those after `after`)."""
+    if e.name in INVOICE_EVENTS:
+        query = db.select(ChainEvent).where(ChainEvent.token_id == int(e.args["tokenId"]),
+                                            ChainEvent.name.in_(INVOICE_EVENTS))
+    else:
+        query = db.select(ChainEvent).where(ChainEvent.name.in_(COMPANY_EVENTS))
+    if after is not None:
+        query = query.where(or_(
+            ChainEvent.block_number > after.block_number,
+            and_(ChainEvent.block_number == after.block_number, ChainEvent.log_index > after.log_index),
+        ))
+    rows = db.session.execute(query.order_by(ChainEvent.block_number, ChainEvent.log_index)).scalars().all()
+    if e.name in COMPANY_EVENTS:  # company events are few; match the wallet here to stay portable
+        rows = [r for r in rows if r.args.get("wallet") == e.args["wallet"]]
+    return rows
 
 
-def _rebuild_invoice(token_id: int) -> None:
-    """Replays every stored event of one token in chain order. Events can arrive out of order (a receipt
-    reported through /api/tx before a log scan reaches an earlier transaction), and the handlers assume
-    chain order, so a late arrival rebuilds the invoice instead of overwriting newer state."""
-    inv = db.session.execute(db.select(Invoice).filter_by(token_id=token_id)).scalar_one_or_none()
-    if inv is not None:
-        inv.ask_price = inv.fee = inv.financier_wallet = inv.repaid_late = None
-        inv.confirmed_at = inv.listed_at = inv.funded_at = inv.settled_at = None
-    rows = db.session.execute(
-        db.select(ChainEvent).where(ChainEvent.token_id == token_id, ChainEvent.name.in_(INVOICE_EVENTS))
-        .order_by(ChainEvent.block_number, ChainEvent.log_index)
-    ).scalars().all()
-    for row in rows:
+def _rebuild(e: DecodedEvent) -> None:
+    """Replays every stored event of e's invoice or company in chain order."""
+    if e.name in INVOICE_EVENTS:
+        inv = _invoice(e)
+        if inv is not None:
+            inv.ask_price = inv.fee = inv.financier_wallet = inv.repaid_late = None
+            inv.confirmed_at = inv.listed_at = inv.funded_at = inv.settled_at = None
+    for row in _subject_events(e):
         HANDLERS[row.name](_decoded(row))
 
 
@@ -219,13 +226,13 @@ def _apply_once(events: list[DecodedEvent]) -> int:
         db.session.flush()  # a duplicate (tx_hash, log_index) raises here and goes to the retry in apply_events
         handler = HANDLERS.get(e.name)
         if handler:
-            out_of_order = (token_id is not None and e.name in INVOICE_EVENTS
-                            and _later_invoice_event_stored(int(token_id), e))
+            ordered = e.name in COMPANY_EVENTS or (e.name in INVOICE_EVENTS and token_id is not None)
+            out_of_order = ordered and bool(_subject_events(e, after=e))
             # A failing handler must not stall indexing: keep the event, undo only its effects, and log it.
             try:
                 with db.session.begin_nested():
                     if out_of_order:
-                        _rebuild_invoice(int(token_id))
+                        _rebuild(e)
                     else:
                         handler(e)
             except Exception:

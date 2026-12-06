@@ -72,6 +72,28 @@ def test_sync_stays_behind_the_head_by_the_confirmation_count(app, client, chain
         app.config["SYNC_CONFIRMATIONS"] = 0
 
 
+def test_late_company_registration_cannot_restore_revoked_rights(client, chain, new_client):
+    """The verifier registers a financier (block 100), then removes its role and suspends it (block 120).
+    The app sees block 120 first. When the log scan reaches block 100, the company must stay suspended and
+    lose the financier role, as on-chain."""
+    wallet = Account.create().address.lower()
+    args = registered_args(wallet, "Lion City Capital Pte Ltd", "200500077M", financier=True)
+    chain.logs.append(chain.event("CompanyRegistered", args, tx(), block=100))
+    revoke = tx()
+    chain.mine(revoke,
+               chain.event("CompanyFinancierChanged", {"wallet": wallet, "financier": False}, revoke, block=120),
+               chain.event("CompanyStatusChanged", {"wallet": wallet, "active": False}, revoke, block=120))
+    sign_in(client, Account.create())
+    client.post("/api/tx", json={"txHash": revoke})  # no company row yet: nothing to change
+    chain.head = 120
+    client.post("/api/sync", json={})
+
+    admin = new_client()
+    sign_in(admin, ADMIN)
+    company = next(c for c in admin.get("/api/companies").get_json() if c["wallet"] == wallet)
+    assert (company["status"], company["financier"]) == ("suspended", False)
+
+
 def test_receipt_and_sync_do_not_double_apply(client, chain):
     account = Account.create()
     sign_in(client, account)

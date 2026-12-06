@@ -61,7 +61,7 @@ flowchart LR
     F -- SQLAlchemy --> D[(Render Postgres<br/>off-chain data + event cache)]
 ```
 
-- **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. `POST /api/sync` scans logs for transactions sent outside the app, for example from Remix. The scan stops two blocks below the chain head. If an event arrives after a later event of the same invoice, the server replays all events of that invoice in chain order.
+- **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. `POST /api/sync` scans logs for transactions sent outside the app, for example from Remix. The scan stops two blocks below the chain head. If an event arrives after a later event of the same invoice or company, the server replays all events of that invoice or company in chain order.
 - **Off-chain data.** Invoice numbers, documents and descriptions stay in the database. Only their keccak256 hashes go on-chain. The invoice page recomputes the document hash in the browser and compares it with the registry.
 - **Wallet sign-in.** The API uses a Sign-In with Ethereum style message (EIP-4361). The server checks that the signature recovers to the claimed address. A signature costs no gas.
 
