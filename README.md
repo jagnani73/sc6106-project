@@ -94,7 +94,7 @@ Sepolia deployment (`deployments/sepolia.json`):
 - The fee rate and the grace period are fixed when an invoice is listed. A later admin change cannot alter the agreed terms.
 - The market blocks self-dealing: the supplier or buyer cannot fund their own invoice. It also blocks listing and funding while the supplier or the buyer is suspended. A suspended buyer can still repay.
 - State changes happen before token transfers, and the funding and repayment functions use `nonReentrant`.
-- The API checks file signatures on uploads, blocks cross-site writes and sends `nosniff` and frame-deny headers.
+- The API checks file signatures on uploads, blocks cross-site writes, sends `nosniff`, and forbids framing by other sites (`X-Frame-Options: SAMEORIGIN`).
 
 ### Trust assumptions
 

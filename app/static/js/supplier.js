@@ -144,7 +144,7 @@ App.start(async () => {
       const extra = inv.status === 'funded' || inv.status === 'repaid'
         ? `<small class="muted">Received ${App.money(Number(inv.askPrice) - Number(inv.fee || 0))}</small>` : '';
       return `<tr>
-        <td>${inv.tokenId ? `<a href="/invoices/${inv.id}">#${inv.tokenId}</a>` : `<a href="/invoices/${inv.id}">draft</a>`}</td>
+        <td>${inv.tokenId ? `<a href="${App.invoiceUrl(inv)}">#${inv.tokenId}</a>` : `<a href="${App.invoiceUrl(inv)}">draft</a>`}</td>
         <td>${e(inv.invoiceNumber)}</td>
         <td>${App.party(inv.buyer)}</td>
         <td class="num">${App.money(inv.faceValue)}${inv.askPrice ? `<br><small class="muted">ask ${App.money(inv.askPrice)}</small>` : ''}</td>

@@ -48,7 +48,9 @@ def create_app(overrides: dict | None = None) -> Flask:
     @app.after_request
     def security_headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
+        # Other sites cannot frame the app (clickjacking). Same-origin framing is allowed, which lets a tester
+        # load pages into narrow frames to check small-screen layouts.
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         return response
 

@@ -51,7 +51,7 @@ App.start(async () => {
     rows.innerHTML = market.map((inv, i) => {
       const own = [inv.supplier.wallet, inv.buyer.wallet].includes(me.wallet);
       return `<tr>
-        <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>
+        <td><a href="${App.invoiceUrl(inv)}">#${inv.tokenId}</a></td>
         <td>${App.party(inv.supplier)}</td>
         <td>${App.party(inv.buyer)}</td>
         <td class="num">${App.money(inv.faceValue)}</td>
@@ -60,7 +60,7 @@ App.start(async () => {
         <td class="num">${App.pct(inv.yieldApr)}</td>
         <td>${App.date(inv.dueAt)}</td>
         <td><div class="actions">
-          <a role="button" class="secondary outline" href="/invoices/${inv.id}">Review</a>
+          <a role="button" class="secondary outline" href="${App.invoiceUrl(inv)}">Review</a>
           ${own ? '<small class="muted">your invoice</small>' : `<button data-i="${i}">Fund</button>`}
         </div></td></tr>`;
     }).join('');
@@ -88,7 +88,7 @@ App.start(async () => {
       const grace = graceOf[inv.tokenId];
       const defaultable = inv.status === 'funded' && grace !== undefined && now > Date.parse(inv.dueAt) / 1000 + grace;
       return `<tr>
-        <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>
+        <td><a href="${App.invoiceUrl(inv)}">#${inv.tokenId}</a></td>
         <td>${App.party(inv.buyer)}</td>
         <td class="num">${App.money(inv.askPrice)}</td>
         <td class="num">${App.money(inv.faceValue)}<br><small class="muted">${

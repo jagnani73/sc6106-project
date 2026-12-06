@@ -272,6 +272,11 @@ const App = (() => {
     return `${escape(p.name || 'Unregistered')} <span class="muted mono">${short(p.wallet)}</span>`;
   }
 
+  // Registered invoices are addressed by token id (the number users see); drafts by their database id.
+  function invoiceUrl(inv) {
+    return inv.tokenId ? `/invoices/token/${inv.tokenId}` : `/invoices/${inv.id}`;
+  }
+
   function badge(status) {
     return `<span class="badge ${escape(status)}">${escape(status)}</span>`;
   }
@@ -441,5 +446,6 @@ const App = (() => {
     state, api, start, connect, signIn, send, ensureAllowance, reportTx, explain, refreshBalance, requireVerified, hasWallet,
     confirmAction,
     toWei, fromWei, money, pct, date, dateTime, short, party, badge, txLink, addressLink, escape, toast, action,
+    invoiceUrl,
   };
 })();

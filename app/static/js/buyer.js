@@ -74,7 +74,7 @@ App.start(async () => {
         : due ? `<small class="muted">pay to ${payee}</small>`
           : inv.status === 'repaid' ? `<small class="muted">paid to ${payee}</small>` : '';
       return `<tr>
-        <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>
+        <td><a href="${App.invoiceUrl(inv)}">#${inv.tokenId}</a></td>
         <td>${e(inv.invoiceNumber || '–')}</td>
         <td>${App.party(inv.supplier)}</td>
         <td class="num">${App.money(inv.faceValue)}</td>

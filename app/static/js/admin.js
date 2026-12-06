@@ -211,7 +211,7 @@ App.start(async () => {
   async function loadInvoices() {
     const invoices = await App.api('/invoices?view=all');
     document.getElementById('invoice-rows').innerHTML = invoices.length ? invoices.map((inv) => `<tr>
-        <td><a href="/invoices/${inv.id}">${inv.tokenId ? `#${inv.tokenId}` : 'draft'}</a></td>
+        <td><a href="${App.invoiceUrl(inv)}">${inv.tokenId ? `#${inv.tokenId}` : 'draft'}</a></td>
         <td>${App.party(inv.supplier)}</td><td>${App.party(inv.buyer)}</td>
         <td class="num">${App.money(inv.faceValue)}</td><td>${App.date(inv.dueAt)}</td><td>${App.badge(inv.status)}</td></tr>`).join('')
       : '<tr><td colspan="6" class="empty">No invoices yet.</td></tr>';
