@@ -17,6 +17,7 @@ from web3 import Web3
 from app import create_app
 from app.chain import DecodedEvent, TransactionFailed
 from app.extensions import db
+from app.ratelimit import RateLimiter
 
 ADMIN = Account.create()
 
@@ -99,12 +100,13 @@ def app(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def clean(app):
-    """Fresh tables and a fresh fake chain for every test."""
+    """Fresh tables, a fresh fake chain and fresh rate-limit counts for every test."""
     with app.app_context():
         for table in reversed(db.metadata.sorted_tables):
             db.session.execute(table.delete())
         db.session.commit()
     app.extensions["chain"] = FakeChain()
+    app.extensions["tx_limiter"] = RateLimiter(app.config["TX_RATE_WINDOW"])
     yield
 
 

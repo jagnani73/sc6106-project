@@ -1,9 +1,27 @@
 """SC6106 invoice financing DApp: Flask app factory."""
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
+from werkzeug.exceptions import HTTPException
+from werkzeug.routing import IntegerConverter
 
 from .config import Config
 from .extensions import db, migrate
+from .models import MAX_ROW_ID, MAX_TOKEN_ID  # importing models also registers the tables with SQLAlchemy
+
+
+class RowIdConverter(IntegerConverter):
+    """`<row_id:name>`: a database id. A larger number matches no route: a 404, or a 405 when a rule for
+    another method has the same path (Werkzeug checks the method before the converter)."""
+
+    def __init__(self, url_map):
+        super().__init__(url_map, max=MAX_ROW_ID)
+
+
+class TokenIdConverter(IntegerConverter):
+    """`<token_id:name>`: an invoice token id. A larger number matches no route (404)."""
+
+    def __init__(self, url_map):
+        super().__init__(url_map, max=MAX_TOKEN_ID)
 
 
 def create_app(overrides: dict | None = None) -> Flask:
@@ -24,17 +42,21 @@ def create_app(overrides: dict | None = None) -> Flask:
 
     db.init_app(app)
     migrate.init_app(app, db)
-    from . import models  # noqa: F401  (registers the tables with SQLAlchemy)
 
     from .chain import init_chain
+    from .ratelimit import RateLimiter
 
     init_chain(app)  # no network call here; tests replace app.extensions["chain"]
+    app.extensions["tx_limiter"] = RateLimiter(app.config["TX_RATE_WINDOW"])
 
     from .api import bp as api_bp
+    from .api import http_error_json
     from .auth import ApiError
     from .cli import register_cli
     from .views import bp as views_bp
 
+    app.url_map.converters["row_id"] = RowIdConverter  # before the blueprints add their routes
+    app.url_map.converters["token_id"] = TokenIdConverter
     app.register_blueprint(api_bp, url_prefix="/api")
     app.register_blueprint(views_bp)
     register_cli(app)
@@ -57,5 +79,13 @@ def create_app(overrides: dict | None = None) -> Flask:
     @app.errorhandler(ApiError)
     def api_error(err: ApiError):
         return jsonify({"error": err.message, **err.extra}), err.status
+
+    @app.errorhandler(HTTPException)
+    def http_error(err: HTTPException):
+        """JSON for HTTP errors under /api/ that no API view raised, such as an unknown path (404) or method
+        (405). Pages keep the default HTML error. Errors inside API views go to the API blueprint's handler."""
+        if request.path.startswith("/api/"):
+            return http_error_json(err)
+        return err
 
     return app

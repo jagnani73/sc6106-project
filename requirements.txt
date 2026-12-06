@@ -5,3 +5,9 @@ psycopg[binary]==3.3.9
 web3==8.0.0
 gunicorn==27.0.1
 python-dotenv==1.2.4
+# Imported directly by the app or the scripts. Pinned, so an upgrade of a package above cannot change them.
+sqlalchemy==2.1.10
+werkzeug==3.1.9
+alembic==1.20.1
+eth-account==0.14.0
+click==8.5.1

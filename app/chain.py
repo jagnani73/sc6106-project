@@ -10,9 +10,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from web3 import Web3
-from web3.exceptions import TransactionNotFound
+from web3.exceptions import BlockNotFound, TransactionNotFound, Web3Exception
 
 ABI_DIR = Path(__file__).parent / "static" / "abi"
+# Errors that mean the node failed or refused, not that the app has a bug: web3's own errors (RPC error
+# responses, missing blocks) and network errors (requests' errors, timeouts and refused connections are
+# all OSError). Routes answer these with 502; anything else is a bug and goes to the 500 handler.
+RPC_ERRORS = (Web3Exception, OSError)
 NETWORK_NAMES = {11155111: "the Sepolia test network", 1337: "a local test chain"}
 
 
@@ -115,14 +119,21 @@ class ChainService:
     # ------------------------------------------------------------ events
 
     def receipt_events(self, tx_hash: str) -> list[DecodedEvent] | None:
-        """Decoded registry and market events of one transaction, or None while it is not mined."""
+        """Decoded registry and market events of one transaction, or None while the node cannot show it yet.
+
+        The public RPC balances requests across nodes that can lag one another, so the node that returns the
+        receipt may differ from the one asked for its block. A missing block means "try again", like a
+        missing receipt. Other RPC errors propagate."""
         try:
             receipt = self.w3.eth.get_transaction_receipt(tx_hash)
         except TransactionNotFound:
             return None
         if receipt["status"] != 1:
             raise TransactionFailed(tx_hash)
-        return [e for e in (self._decode(log) for log in receipt["logs"]) if e]
+        try:
+            return [e for e in (self._decode(log) for log in receipt["logs"]) if e]
+        except BlockNotFound:
+            return None
 
     def events_between(self, from_block: int, to_block: int) -> list[DecodedEvent]:
         logs = self.w3.eth.get_logs({
@@ -152,12 +163,14 @@ class ChainService:
         )
 
     def _block_time(self, number: int) -> datetime:
-        if number not in self._block_times:
+        cached = self._block_times.get(number)
+        if cached is None:
             ts = self.w3.eth.get_block(number)["timestamp"]
-            self._block_times[number] = datetime.fromtimestamp(ts, tz=timezone.utc)
-            if len(self._block_times) > 2048:
-                self._block_times.pop(next(iter(self._block_times)))
-        return self._block_times[number]
+            cached = datetime.fromtimestamp(ts, tz=timezone.utc)
+            if len(self._block_times) >= 2048:
+                self._block_times.clear()  # one atomic call: request threads share this cache
+            self._block_times[number] = cached
+        return cached
 
 
 def invoice_key(supplier_uen_hash: bytes, buyer_uen_hash: bytes, number_hash: bytes) -> bytes:

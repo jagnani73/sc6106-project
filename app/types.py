@@ -29,16 +29,17 @@ class UTCDateTime(TypeDecorator):
 
 
 class ExactDecimal(TypeDecorator):
-    """Decimals that never lose digits: NUMERIC(38, 18) on Postgres, text on SQLite (which would store
-    NUMERIC as a float). tSGD has 18 decimals."""
+    """Decimals that never lose digits: NUMERIC(78, 18) on Postgres, text on SQLite (which would store
+    NUMERIC as a float). tSGD has 18 decimals. The contracts do not cap amounts, and 78 digits hold any
+    uint256 wei value, so every amount the chain accepts fits."""
 
-    impl = Numeric(38, 18)
+    impl = Numeric(78, 18)
     cache_ok = True
 
     def load_dialect_impl(self, dialect):
         if dialect.name == "sqlite":
-            return dialect.type_descriptor(String(64))
-        return dialect.type_descriptor(Numeric(38, 18))
+            return dialect.type_descriptor(String(80))  # 78 digits and the decimal point
+        return dialect.type_descriptor(Numeric(78, 18))
 
     def process_bind_param(self, value: Decimal | None, dialect):
         if value is None or dialect.name != "sqlite":

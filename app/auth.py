@@ -113,3 +113,16 @@ def verified_required(fn):
         return fn(*args, **kwargs)
 
     return login_required(wrapper)
+
+
+def registered_required(fn):
+    """A verified or suspended company. Suspension stops new business on-chain, but the company still
+    manages its own off-chain records, such as deleting a draft."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        company = company_of(current_wallet())
+        if company is None or company.status not in ("verified", "suspended"):
+            raise ApiError(403, "Your company must be verified first.")
+        return fn(*args, **kwargs)
+
+    return login_required(wrapper)

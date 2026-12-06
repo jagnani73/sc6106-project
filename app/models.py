@@ -17,6 +17,12 @@ def utcnow() -> datetime:
 
 REGISTERED = text("status IN ('verified', 'suspended')")
 
+# The largest values the id columns hold on both databases. URL converters (app/__init__.py) refuse larger
+# ids, so they give a 404 (405 for DELETE) instead of an overflow: OverflowError on SQLite, "out of range" on
+# Postgres.
+MAX_ROW_ID = 2**31 - 1  # Integer primary keys
+MAX_TOKEN_ID = 2**63 - 1  # BigInteger token ids
+
 
 class Company(db.Model):
     """One row per wallet. Several wallets may apply with the same UEN; the verifier decides, and the chain
@@ -30,7 +36,8 @@ class Company(db.Model):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     wallet: Mapped[str] = mapped_column(String(42), unique=True)  # lowercase hex
-    name: Mapped[str] = mapped_column(String(200))  # the on-chain name once verified
+    # The on-chain name once verified. Text, because the registry does not cap its length.
+    name: Mapped[str] = mapped_column(Text)
     uen: Mapped[str | None] = mapped_column(String(10), index=True)  # None when registered outside the app
     uen_hash: Mapped[str] = mapped_column(String(66), index=True)
     # Requested at application; once verified, the on-chain flag. Only financiers may fund invoices.
@@ -100,6 +107,8 @@ class ChainEvent(db.Model):
     name: Mapped[str] = mapped_column(String(40))
     token_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     args: Mapped[dict] = mapped_column(JSON)
+    # Set while the event's handler fails. Every sync retries such events; /api/stats counts them.
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class DuplicateAttempt(db.Model):

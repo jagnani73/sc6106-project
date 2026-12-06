@@ -139,3 +139,55 @@ def test_reject_is_admin_only_and_allows_reapplying(client, new_client):
 def test_verified_company_cannot_reapply(client, chain):
     verify_company(client, chain, Account.create(), "Acme Components Pte Ltd", "201912345A")
     assert apply(client, name="Renamed Pte Ltd").status_code == 409
+
+
+# ---------------------------------------------------------------- events that arrive before the registration
+
+
+def _apply_and_post_before_registration(client, chain, account, financier_request, event, args):
+    """The applicant applies; the verifier's registerCompany (block 105, no financier role) is mined but not
+    indexed yet; the applicant then reports a later verifier transaction (block 110) through /api/tx."""
+    wallet = account.address.lower()
+    sign_in(client, account)
+    body = {"name": "Mallory Trading Pte Ltd", "uen": "202400004G", "email": "m@mallory.example",
+            "financier": financier_request}
+    assert client.post("/api/companies", json=body).status_code == 201
+    chain.logs.append(chain.event("CompanyRegistered", registered_args(wallet, "Mallory Trading Pte Ltd",
+                                                                       "202400004G", financier=False), tx(), block=105))
+    h = tx()
+    chain.mine(h, chain.event(event, {"wallet": wallet, **args}, h, block=110))
+    assert client.post("/api/tx", json={"txHash": h}).status_code == 200
+
+
+def _force_sync(new_client, chain, head):
+    chain.head = head
+    admin = new_client()
+    sign_in(admin, ADMIN)
+    assert admin.post("/api/sync", json={"force": True}).status_code == 200
+
+
+def test_status_event_before_registration_does_not_verify_an_applicant(client, chain, new_client):
+    """Mallory asks to be a financier. The verifier registers her without the role, then calls
+    setCompanyActive(mallory, true), which emits an event even when nothing changes. She must not become a
+    verified financier by reporting that transaction before the registration is indexed."""
+    _apply_and_post_before_registration(client, chain, Account.create(), True, "CompanyStatusChanged",
+                                        {"active": True})
+    assert client.get("/api/me").get_json()["company"]["status"] == "pending"
+    assert client.get("/api/invoices?view=market").status_code == 403
+
+    _force_sync(new_client, chain, head=110)  # the scan reaches the registration and replays both events
+    company = client.get("/api/me").get_json()["company"]
+    assert (company["status"], company["financier"]) == ("verified", False)
+    assert client.get("/api/invoices?view=market").status_code == 403
+
+
+def test_financier_event_before_registration_waits_for_it(client, chain, new_client):
+    _apply_and_post_before_registration(client, chain, Account.create(), False, "CompanyFinancierChanged",
+                                        {"financier": True})
+    company = client.get("/api/me").get_json()["company"]
+    assert (company["status"], company["financier"]) == ("pending", False)
+
+    _force_sync(new_client, chain, head=110)
+    company = client.get("/api/me").get_json()["company"]
+    assert (company["status"], company["financier"]) == ("verified", True)
+    assert client.get("/api/invoices?view=market").status_code == 200

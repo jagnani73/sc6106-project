@@ -33,12 +33,21 @@ def company_json(c: Company, full: bool = False) -> dict:
     return data
 
 
-def company_names(wallets: set[str]) -> dict[str, str]:
+def company_parties(wallets: set[str]) -> dict[str, dict]:
+    """The company name and status of each wallet that has a company row, by wallet."""
     wallets = {w for w in wallets if w}
     if not wallets:
         return {}
-    rows = db.session.execute(db.select(Company.wallet, Company.name).where(Company.wallet.in_(wallets))).all()
-    return {w: n for w, n in rows}
+    rows = db.session.execute(
+        db.select(Company.wallet, Company.name, Company.status).where(Company.wallet.in_(wallets))).all()
+    return {w: {"name": n, "status": s} for w, n, s in rows}
+
+
+def party_json(wallet: str, parties: dict[str, dict]) -> dict:
+    """A wallet with its company name and status (pending, verified, rejected or suspended). Both are null
+    when the wallet has no company row. The status lets a page flag a suspended party."""
+    found = parties.get(wallet, {})
+    return {"wallet": wallet, "name": found.get("name"), "status": found.get("status")}
 
 
 def pricing(inv: Invoice, now: datetime | None = None) -> dict:
@@ -55,16 +64,14 @@ def pricing(inv: Invoice, now: datetime | None = None) -> dict:
     }
 
 
-def invoice_json(inv: Invoice, names: dict[str, str], details: bool) -> dict:
+def invoice_json(inv: Invoice, parties: dict[str, dict], details: bool) -> dict:
     data = {
         "id": inv.id,
         "tokenId": inv.token_id,
         "status": inv.status,
-        "supplier": {"wallet": inv.supplier_wallet, "name": names.get(inv.supplier_wallet)},
-        "buyer": {"wallet": inv.buyer_wallet, "name": names.get(inv.buyer_wallet)},
-        "financier": (
-            {"wallet": inv.financier_wallet, "name": names.get(inv.financier_wallet)} if inv.financier_wallet else None
-        ),
+        "supplier": party_json(inv.supplier_wallet, parties),
+        "buyer": party_json(inv.buyer_wallet, parties),
+        "financier": party_json(inv.financier_wallet, parties) if inv.financier_wallet else None,
         "faceValue": amount(inv.face_value),
         "askPrice": amount(inv.ask_price),
         "fee": amount(inv.fee),

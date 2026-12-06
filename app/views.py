@@ -29,13 +29,13 @@ for path, (template, title) in PAGES.items():
     bp.add_url_rule(path, endpoint=template.removesuffix(".html"), view_func=_page(template, title))
 
 
-@bp.get("/invoices/<int:invoice_id>")
+@bp.get("/invoices/<row_id:invoice_id>")
 def invoice_page(invoice_id: int):
     """A draft, by its database id. Registered invoices use the token URL below."""
     return render_template("invoice.html", title="Invoice", invoice_id=invoice_id)
 
 
-@bp.get("/invoices/token/<int:token_id>")
+@bp.get("/invoices/token/<token_id:token_id>")
 def invoice_token_page(token_id: int):
     """A registered invoice, by its on-chain token id, so the URL matches the number users see."""
     invoice_id = db.session.execute(select(Invoice.id).filter_by(token_id=token_id)).scalar()

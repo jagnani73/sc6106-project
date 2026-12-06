@@ -95,19 +95,47 @@ def test_draft_returns_create_args(parties):
     args = body["createArgs"]
     assert args["buyer"] == Web3.to_checksum_address(parties["buyer"]["wallet"])
     assert args["faceValueWei"] == str(10000 * WEI)
-    assert args["invoiceNumberHash"] == Web3.keccak(text="INV-2026-001").to_0x_hex()
+    assert args["invoiceNumberHash"] == Web3.keccak(text="INV2026001").to_0x_hex()  # canonical form
     assert args["docHash"] == Web3.keccak(PDF).to_0x_hex()
     due = datetime.fromtimestamp(args["dueDate"], tz=SGT)
     assert (due.hour, due.minute) == (23, 59)
 
 
 def test_invoice_number_is_normalised(parties):
-    args = draft(parties, number="  inv-2026-001 ").get_json()["createArgs"]
-    assert args["invoiceNumberHash"] == Web3.keccak(text="INV-2026-001").to_0x_hex()
+    """The number is shown as typed (upper case, white space collapsed); its hash uses the canonical form."""
+    body = draft(parties, number="  inv-2026   001 ").get_json()
+    assert body["invoice"]["invoiceNumber"] == "INV-2026 001"
+    assert body["createArgs"]["invoiceNumberHash"] == Web3.keccak(text="INV2026001").to_0x_hex()
+    assert body["invoice"]["invoiceNumberHash"] == body["createArgs"]["invoiceNumberHash"]
+
+
+@pytest.mark.parametrize("number", ["INV 2026 003", "inv-2026-003", "INV2026003", "INV/2026.003", "inv_2026 - 003"])
+def test_separators_do_not_bypass_the_duplicate_check(parties, chain, number):
+    """Spaces, dashes, slashes, dots and underscores do not change the invoice key, so the registry's duplicate
+    key (and the API's pre-check) catches the same invoice written another way."""
+    key = invoice_key(bytes.fromhex(uen_hash("201912345A")[2:]), bytes.fromhex(uen_hash("198700001K")[2:]),
+                      bytes(Web3.keccak(text="INV2026003")))
+    chain.keys[key] = 4  # "INV-2026-003" is live as token 4
+    response = draft(parties, number=number)
+    assert response.status_code == 409
+    assert (response.get_json()["kind"], response.get_json()["existingTokenId"]) == ("invoice_number", 4)
+
+
+def test_invoice_number_needs_a_letter_or_digit(parties):
+    response = draft(parties, number=" - / . ")
+    assert response.status_code == 400
+    assert "letter or digit" in response.get_json()["error"]
+
+
+def test_smallest_listable_face_value_is_accepted(parties):
+    assert draft(parties, face="1.00").status_code == 201
 
 
 @pytest.mark.parametrize("change, message", [
     ({"face": "0"}, "face value"),
+    ({"face": "0.01"}, "from 1.00"),  # could be registered, but never listed below its face value
+    ({"face": "0.99"}, "from 1.00"),
+    ({"face": "1e40"}, "from 1.00"),
     ({"face": "10.001"}, "face value"),
     ({"days": -1}, "due date"),
     ({"days": 400}, "due date"),
@@ -143,7 +171,7 @@ def test_unverified_supplier_cannot_create(client):
 
 def test_duplicate_invoice_number_is_blocked_and_counted(parties, chain, client):
     key = invoice_key(bytes.fromhex(uen_hash("201912345A")[2:]), bytes.fromhex(uen_hash("198700001K")[2:]),
-                      bytes(Web3.keccak(text="INV-2026-001")))
+                      bytes(Web3.keccak(text="INV2026001")))
     chain.keys[key] = 7
     response = draft(parties)
     assert response.status_code == 409
@@ -244,7 +272,7 @@ def test_draft_links_only_when_every_term_matches(parties, chain, override):
 def test_draft_stores_the_registry_key(parties):
     created = draft(parties).get_json()
     expected = invoice_key(bytes.fromhex(uen_hash("201912345A")[2:]), bytes.fromhex(uen_hash("198700001K")[2:]),
-                           bytes(Web3.keccak(text="INV-2026-001")))
+                           bytes(Web3.keccak(text="INV2026001")))
     assert created["invoice"]["invoiceKey"] == "0x" + expected.hex()
 
 
@@ -372,13 +400,37 @@ def test_suspended_company_keeps_its_views_but_not_the_market(parties, chain):
     assert buyer.get("/api/invoices?view=market").status_code == 403
 
 
-def test_saving_again_replaces_the_failed_draft(parties):
+def test_saving_the_same_invoice_again_reuses_the_draft(parties):
     """A registration that reverted leaves a draft; saving the same invoice again must not add a second one."""
-    first = draft(parties).get_json()["invoice"]["id"]
-    second = draft(parties).get_json()["invoice"]["id"]
+    first = draft(parties)
+    second = draft(parties, description="Corrected description")
+    assert (first.status_code, second.status_code) == (201, 200)
+    invoice_id = first.get_json()["invoice"]["id"]
+    assert second.get_json()["invoice"]["id"] == invoice_id
     rows = parties["supplier"]["client"].get("/api/invoices?view=supplier").get_json()
-    assert [r["id"] for r in rows] == [second]
-    assert first != second
+    assert [(r["id"], r["description"]) for r in rows] == [(invoice_id, "Corrected description")]
+
+
+def test_reupload_keeps_a_draft_whose_registration_may_be_in_flight(parties, chain):
+    """The supplier signs createInvoice for draft 1, then saves the invoice again with another amount before
+    the transaction is mined. Both drafts share the invoice key and document. Draft 1 must survive, and the
+    mined token must link to it (not to the newer draft 2, and not to a bare row without its details)."""
+    supplier = parties["supplier"]["client"]
+    first = draft(parties).get_json()
+    second = draft(parties, face="9000").get_json()
+    first_id, second_id = first["invoice"]["id"], second["invoice"]["id"]
+    assert first_id != second_id
+    register_on_chain(parties, chain, first)  # transaction 1, with draft 1's terms
+
+    rows = {r["id"]: r for r in supplier.get("/api/invoices?view=supplier").get_json()}
+    assert set(rows) == {first_id, second_id}  # no bare row for token 1
+    assert (rows[first_id]["tokenId"], rows[first_id]["invoiceNumber"], rows[first_id]["hasDocument"]) == (
+        1, "INV-2026-001", True)
+    assert (rows[second_id]["tokenId"], rows[second_id]["status"]) == (None, "draft")
+
+    # Draft 2 can never be registered while token 1 holds its key, so the supplier may delete it.
+    chain.keys[bytes.fromhex(first["invoice"]["invoiceKey"][2:])] = 1
+    assert supplier.delete(f"/api/invoices/{second_id}").status_code == 200
 
 
 def test_orphan_draft_can_be_deleted_once_another_row_holds_the_token(app, parties, chain):
@@ -430,3 +482,80 @@ def test_token_metadata_is_public_and_minimal(parties, chain, client):
     meta = client.get("/api/tokens/1").get_json()
     assert meta["name"] == "SC6106 Invoice #1"
     assert "INV-2026-001" not in str(meta)
+
+
+# ---------------------------------------------------------------- id ranges
+
+
+@pytest.mark.parametrize("method, path, status", [
+    ("get", f"/api/invoices/{2**31}", 404),  # past Integer: "integer out of range" on Postgres
+    ("get", f"/api/invoices/{2**70}", 404),  # past 64 bits: OverflowError on SQLite
+    ("get", f"/api/invoices/{2**70}/document", 404),
+    # Werkzeug checks the method before the converter, so the GET rule of the same path makes this a 405.
+    ("delete", f"/api/invoices/{2**70}", 405),
+    ("get", f"/api/tokens/{2**63}", 404),  # past BigInteger
+    ("get", f"/invoices/{2**70}", 404),
+    ("get", f"/invoices/token/{2**63}", 404),
+    ("get", f"/api/invoices/{'9' * 5000}", 404),  # past Python's int-from-text digit limit
+])
+def test_out_of_range_ids_are_client_errors(parties, method, path, status):
+    response = getattr(parties["supplier"]["client"], method)(path)
+    assert response.status_code == status
+    assert response.is_json == path.startswith("/api/")
+
+
+def test_largest_ids_reach_the_view(parties):
+    client = parties["supplier"]["client"]
+    assert client.get(f"/api/invoices/{2**31 - 1}").get_json()["error"] == "No such invoice."
+    assert client.get(f"/api/tokens/{2**63 - 1}").get_json()["error"] == "No such token."
+
+
+# ---------------------------------------------------------------- party status and suspended suppliers
+
+
+def suspend(parties, chain, role):
+    h = tx()
+    chain.mine(h, chain.event("CompanyStatusChanged", {"wallet": parties[role]["wallet"], "active": False}, h))
+    assert parties[role]["client"].post("/api/tx", json={"txHash": h}).status_code == 200
+
+
+def test_parties_carry_their_company_status(parties, chain):
+    created = draft(parties).get_json()
+    party = created["invoice"]
+    assert (party["supplier"]["status"], party["buyer"]["status"]) == ("verified", "verified")
+    register_on_chain(parties, chain, created)
+    suspend(parties, chain, "buyer")
+    supplier = parties["supplier"]["client"]
+    inv = supplier.get(f"/api/invoices/{created['invoice']['id']}").get_json()
+    assert (inv["supplier"]["status"], inv["buyer"]["status"]) == ("verified", "suspended")
+
+    # A wallet without a company row (an invoice registered outside the app) has no name and no status.
+    stranger = Account.create().address.lower()
+    mine_and_report(supplier, chain, ("InvoiceCreated", {
+        "tokenId": 9, "supplier": parties["supplier"]["wallet"], "buyer": stranger, "faceValue": str(500 * WEI),
+        "dueDate": 1_900_000_000, "invoiceKey": "0x" + "22" * 32, "docHash": "0x" + "33" * 32}))
+    row = next(r for r in supplier.get("/api/invoices?view=supplier").get_json() if r["tokenId"] == 9)
+    assert row["buyer"] == {"wallet": stranger, "name": None, "status": None}
+
+
+def test_suspended_supplier_deletes_its_drafts_but_not_one_in_flight(parties, chain):
+    supplier = parties["supplier"]["client"]
+    orphan = draft(parties).get_json()["invoice"]["id"]
+    in_flight = draft(parties, number="INV-2026-002", document=PDF + b"2").get_json()["invoice"]
+    suspend(parties, chain, "supplier")
+    assert draft(parties, number="INV-2026-003").status_code == 403  # no new drafts while suspended
+
+    chain.keys[bytes.fromhex(in_flight["invoiceKey"][2:])] = 5  # registered, not indexed yet
+    response = supplier.delete(f"/api/invoices/{in_flight['id']}")
+    assert response.status_code == 409
+    assert "already registered on-chain" in response.get_json()["error"]
+    assert supplier.delete(f"/api/invoices/{orphan}").status_code == 200
+    assert parties["buyer"]["client"].delete(f"/api/invoices/{in_flight['id']}").status_code == 404
+
+
+def test_look_alike_letters_are_refused(parties):
+    """A Cyrillic letter that looks like a Latin one would hash to another invoice key."""
+    response = draft(parties, number="INV-2026-00З")  # Cyrillic Ze, which looks like 3
+    assert response.status_code == 400
+    assert "A to Z" in response.get_json()["error"]
+    assert draft(parties, number="ＩＮＶ-2026-001").status_code == 201  # full-width INV is folded

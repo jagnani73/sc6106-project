@@ -12,5 +12,6 @@ def register_cli(app) -> None:
         chain = get_chain()
         if not chain.configured:
             raise click.ClickException(f"No deployment file at {app.config['DEPLOYMENT_FILE']}.")
-        result = sync(chain, app.config["SYNC_CHUNK_BLOCKS"], chunks, app.config["SYNC_CONFIRMATIONS"])
+        result = sync(chain, app.config["SYNC_CHUNK_BLOCKS"], chunks, app.config["SYNC_CONFIRMATIONS"],
+                      app.config["SYNC_OVERLAP_BLOCKS"])
         click.echo(result)

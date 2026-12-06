@@ -1,25 +1,31 @@
 """Invoices. The supplier uploads the details here first (a draft). The response carries the hashes for
 the createInvoice transaction. The InvoiceCreated event then links the draft to its token id."""
 
+import unicodedata
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from flask import current_app, jsonify, request, send_file
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from web3 import Web3
 
 from ..auth import (ApiError, company_of, current_wallet, is_admin, login_required, normalise_wallet,
-                    verified_required)
-from ..chain import doc_key, get_chain, invoice_key, to_hex
+                    registered_required, verified_required)
+from ..chain import RPC_ERRORS, doc_key, get_chain, invoice_key, to_hex
 from ..extensions import db
+from ..indexer import matching_draft
 from ..models import ChainEvent, DuplicateAttempt, Invoice
 from . import bp
-from .serialize import amount, company_names, invoice_json, iso
+from .serialize import amount, company_parties, invoice_json, iso
 
 SGT = timezone(timedelta(hours=8))
 MAX_TENOR_DAYS = 365
+# Platform minimum. The ask price must be at least 0.01 tSGD and below the face value, so a face value of
+# 0.01 could never be listed; 1.00 leaves a usable range of ask prices.
+MIN_FACE_VALUE = Decimal("1")
 MAX_FACE_VALUE = Decimal("1000000000")
+ASCII_ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")  # the characters of a canonical invoice number
 # Accepted document types and the leading bytes (file signature) each must start with.
 ALLOWED_TYPES = {
     "application/pdf": b"%PDF-",
@@ -29,7 +35,30 @@ ALLOWED_TYPES = {
 
 
 def normalise_invoice_number(value: str) -> str:
+    """The number as shown: upper case, white space trimmed and collapsed."""
     return " ".join(value.strip().upper().split())
+
+
+def _folded(value: str) -> str:
+    return unicodedata.normalize("NFKC", value).upper()  # NFKC maps, for example, full-width A to A
+
+
+def canonical_invoice_number(value: str) -> str:
+    """The form that is hashed into the invoice key: NFKC-normalised, upper case, only A-Z and 0-9. Every
+    other character (space, dash, slash, dot, underscore and so on) is removed, so "INV 2026/003",
+    "inv-2026-003" and "INV2026003" are the same invoice and the registry blocks the second one."""
+    return "".join(ch for ch in _folded(value) if ch in ASCII_ALNUM)
+
+
+def has_foreign_letters(value: str) -> bool:
+    """True if the number holds a letter or digit outside A-Z and 0-9, such as a Cyrillic letter that looks
+    like a Latin one. Such a number would hash differently from its look-alike, so it is refused."""
+    return any(ch.isalnum() and ch not in ASCII_ALNUM for ch in _folded(value))
+
+
+def invoice_number_hash(value: str) -> bytes:
+    """keccak256 of the canonical number: the invoiceNumberHash argument of createInvoice."""
+    return bytes(Web3.keccak(text=canonical_invoice_number(value)))
 
 
 def due_timestamp(due: date) -> datetime:
@@ -49,8 +78,12 @@ def _parse_amount(value: str) -> Decimal:
         parsed = Decimal(str(value).strip())
     except (InvalidOperation, ValueError) as exc:
         raise ApiError(400, "Enter the face value as a number.") from exc
-    if not parsed.is_finite() or parsed <= 0 or parsed > MAX_FACE_VALUE or parsed != parsed.quantize(Decimal("0.01")):
-        raise ApiError(400, "The face value must be above 0, at most 1,000,000,000 and have at most 2 decimals.")
+    if not parsed.is_finite():
+        raise ApiError(400, "Enter the face value as a number.")
+    if not MIN_FACE_VALUE <= parsed <= MAX_FACE_VALUE:  # before quantize, which fails on very large values
+        raise ApiError(400, "The face value must be from 1.00 to 1,000,000,000 tSGD.")
+    if parsed != parsed.quantize(Decimal("0.01")):
+        raise ApiError(400, "Enter the face value with at most 2 decimals.")
     return parsed
 
 
@@ -80,7 +113,7 @@ def _live_tokens(invoice_key_value: bytes, doc_key_value: bytes) -> list[tuple[s
     try:
         found = (("invoice_number", chain.token_for_key(invoice_key_value)),
                  ("document", chain.token_for_doc(doc_key_value)))
-    except Exception as exc:  # RPC outage
+    except RPC_ERRORS as exc:  # node outage
         raise ApiError(502, "The blockchain node did not respond. Try again shortly.") from exc
     return [(kind, token) for kind, token in found if token]
 
@@ -106,6 +139,10 @@ def create_invoice():
     number = normalise_invoice_number(form.get("invoiceNumber", ""))
     if not 1 <= len(number) <= 64:
         raise ApiError(400, "Enter the invoice number (up to 64 characters).")
+    if has_foreign_letters(number):
+        raise ApiError(400, "Write the invoice number with the letters A to Z, the digits 0 to 9 and separators.")
+    if not canonical_invoice_number(number):
+        raise ApiError(400, "The invoice number must contain at least one letter or digit.")
     face_value = _parse_amount(form.get("faceValue", ""))
     issue = _parse_date(form.get("issueDate"), "issue date")
     due = _parse_date(form.get("dueDate"), "due date")
@@ -127,7 +164,7 @@ def create_invoice():
     if not document.startswith(ALLOWED_TYPES[upload.mimetype]):
         raise ApiError(400, "The file content does not match its type. Upload a real PDF, PNG or JPEG.")
 
-    number_hash = bytes(Web3.keccak(text=number))
+    number_hash = invoice_number_hash(number)  # canonical: separators do not make a new invoice key
     doc_hash = bytes(Web3.keccak(document))
 
     supplier_uen = bytes.fromhex(supplier.uen_hash[2:])
@@ -141,26 +178,26 @@ def create_invoice():
         raise ApiError(409, f"This {what} already backs live invoice #{existing}. It cannot be financed twice.",
                        existingTokenId=existing, kind=kind)
 
-    # An earlier draft of the same invoice (same number or document) whose registration failed or was never
-    # sent is replaced, so a retry does not leave an orphan behind. The checks above show none is on-chain.
-    stale = db.session.execute(select(Invoice).where(
-        Invoice.supplier_wallet == supplier.wallet, Invoice.status == "draft", Invoice.token_id.is_(None),
-        or_(Invoice.invoice_key == to_hex(key), Invoice.doc_hash == to_hex(doc_hash)),
-    )).scalars().all()
-    for old in stale:
-        db.session.delete(old)
-
-    inv = Invoice(
-        supplier_wallet=supplier.wallet, buyer_wallet=buyer.wallet, invoice_number=number,
-        invoice_number_hash=to_hex(number_hash), invoice_key=to_hex(key), doc_hash=to_hex(doc_hash), document=document,
-        document_name=upload.filename[:255], document_type=upload.mimetype, description=description,
-        face_value=face_value, issue_date=issue, due_at=due_timestamp(due), status="draft",
-    )
-    db.session.add(inv)
+    # A draft with exactly these on-chain terms is this invoice saved again, for example after a reverted or
+    # abandoned registration. It is updated, so a retry adds no second draft, and a transaction already sent
+    # for it still links to it. A draft with other terms is never deleted here: its createInvoice may still
+    # wait to be mined, and the token would then lose its invoice number and document. The supplier deletes
+    # such a draft (DELETE /api/invoices/<id>) once it is an orphan.
+    due_at = due_timestamp(due)
+    inv = matching_draft(supplier.wallet, buyer.wallet, to_hex(key), to_hex(doc_hash), face_value, due_at)
+    created = inv is None
+    if created:
+        inv = Invoice(supplier_wallet=supplier.wallet, buyer_wallet=buyer.wallet,
+                      invoice_number_hash=to_hex(number_hash), invoice_key=to_hex(key), doc_hash=to_hex(doc_hash),
+                      face_value=face_value, due_at=due_at, status="draft")
+        db.session.add(inv)
+    inv.invoice_number = number  # as typed; a re-upload may write it with other separators
+    inv.document, inv.document_name, inv.document_type = document, upload.filename[:255], upload.mimetype
+    inv.description, inv.issue_date = description, issue
     db.session.commit()
-    names = company_names({supplier.wallet, buyer.wallet})
+    parties = company_parties({supplier.wallet, buyer.wallet})
     return jsonify({
-        "invoice": invoice_json(inv, names, details=True),
+        "invoice": invoice_json(inv, parties, details=True),
         "createArgs": {
             "buyer": Web3.to_checksum_address(buyer.wallet),
             "invoiceNumberHash": inv.invoice_number_hash,
@@ -168,7 +205,7 @@ def create_invoice():
             "dueDate": int(inv.due_at.timestamp()),
             "docHash": inv.doc_hash,
         },
-    }), 201
+    }), 201 if created else 200
 
 
 @bp.get("/invoices")
@@ -203,14 +240,14 @@ def list_invoices():
     else:
         raise ApiError(400, "Unknown view.")
     invoices = db.session.execute(query.limit(200)).scalars().all()
-    names = company_names({w for i in invoices for w in (i.supplier_wallet, i.buyer_wallet, i.financier_wallet)})
-    return jsonify([invoice_json(i, names, details=can_view_details(i, wallet)) for i in invoices])
+    parties = company_parties({w for i in invoices for w in (i.supplier_wallet, i.buyer_wallet, i.financier_wallet)})
+    return jsonify([invoice_json(i, parties, details=can_view_details(i, wallet)) for i in invoices])
 
 
-@bp.get("/invoices/<int:invoice_id>")
+@bp.get("/invoices/<row_id:invoice_id>")
 def get_invoice(invoice_id):
     inv = _get_visible(invoice_id)
-    names = company_names({inv.supplier_wallet, inv.buyer_wallet, inv.financier_wallet})
+    parties = company_parties({inv.supplier_wallet, inv.buyer_wallet, inv.financier_wallet})
     events = []
     if inv.token_id is not None:
         rows = db.session.execute(
@@ -219,10 +256,10 @@ def get_invoice(invoice_id):
         ).scalars().all()
         events = [{"name": e.name, "contract": e.contract, "txHash": e.tx_hash, "blockNumber": e.block_number,
                    "blockTime": iso(e.block_time), "args": e.args} for e in rows]
-    return jsonify({**invoice_json(inv, names, details=True), "events": events})
+    return jsonify({**invoice_json(inv, parties, details=True), "events": events})
 
 
-@bp.get("/invoices/<int:invoice_id>/document")
+@bp.get("/invoices/<row_id:invoice_id>/document")
 def get_document(invoice_id):
     inv = _get_visible(invoice_id)
     if inv.document is None:
@@ -231,8 +268,8 @@ def get_document(invoice_id):
                      as_attachment=request.args.get("download") == "1")
 
 
-@bp.delete("/invoices/<int:invoice_id>")
-@verified_required
+@bp.delete("/invoices/<row_id:invoice_id>")
+@registered_required  # drafts are off-chain, so a suspended supplier may still delete its own
 def delete_draft(invoice_id):
     inv = db.session.get(Invoice, invoice_id)
     if inv is None or inv.supplier_wallet != current_wallet():
@@ -253,7 +290,7 @@ def delete_draft(invoice_id):
     return jsonify({"ok": True})
 
 
-@bp.get("/tokens/<int:token_id>")
+@bp.get("/tokens/<token_id:token_id>")
 def token_metadata(token_id):
     """ERC-721 metadata for tokenURI. Public, so it holds only data that is already on-chain."""
     inv = db.session.execute(select(Invoice).filter_by(token_id=token_id)).scalar_one_or_none()

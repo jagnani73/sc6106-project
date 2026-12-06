@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_, text
 from sqlalchemy.exc import IntegrityError
 
 from .chain import ChainService, DecodedEvent
@@ -15,6 +15,21 @@ from .models import ChainEvent, Company, Invoice, SyncState
 log = logging.getLogger(__name__)
 STATUS_NAMES = ["none", "pending", "confirmed", "rejected", "cancelled", "listed", "funded", "repaid", "defaulted"]
 SYNC_KEY = "events"
+MAX_ERROR_LENGTH = 1000
+RETRY_BATCH = 100  # most failed events one sync retries
+INDEXING_LOCK = 6106  # any constant: the Postgres advisory lock key that every indexing write takes
+_retry_after_id = 0  # where the next retry batch starts, so permanent failures cannot starve newer ones
+
+
+def _serialise_indexing() -> None:
+    """Makes concurrent requests that index events wait for one another, until the current transaction ends.
+
+    The handlers read the rows that earlier events of the same subject wrote. Two threads or workers that
+    apply events of one subject at the same time would not see each other's uncommitted rows, and the later
+    event could be stored as applied while it had no effect. SQLite (development and tests) already allows
+    one writer at a time."""
+    if db.session.get_bind().dialect.name == "postgresql":
+        db.session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": INDEXING_LOCK})
 
 
 def from_wei(value) -> Decimal:
@@ -24,6 +39,31 @@ def from_wei(value) -> Decimal:
 
 def _invoice(event: DecodedEvent) -> Invoice | None:
     return db.session.execute(db.select(Invoice).filter_by(token_id=int(event.args["tokenId"]))).scalar_one_or_none()
+
+
+def _registered_company(wallet: str) -> Company | None:
+    """The company row of `wallet`, but only once its CompanyRegistered event is applied (verify_tx is set).
+
+    The registry emits status and financier events only for registered wallets, yet they can reach the
+    server before the registration does. A pending or rejected application must not take their effect: it
+    would become "verified", with the financier flag from its own request. The replay in _rebuild applies
+    them when the registration arrives."""
+    company = db.session.execute(db.select(Company).filter_by(wallet=wallet)).scalar_one_or_none()
+    return company if company is not None and company.verify_tx is not None else None
+
+
+def matching_draft(supplier: str, buyer: str, invoice_key: str, doc_hash: str, face_value: Decimal,
+                   due_at: datetime) -> Invoice | None:
+    """The newest draft whose every on-chain term equals the given ones. Drafts can share an invoice key and
+    document (a re-upload with another amount or due date), so the amount and due date are compared too.
+    They are compared here, not in SQL, because SQLite stores amounts as text."""
+    drafts = db.session.execute(
+        db.select(Invoice)
+        .filter_by(doc_hash=doc_hash, supplier_wallet=supplier, buyer_wallet=buyer, invoice_key=invoice_key,
+                   token_id=None, status="draft")
+        .order_by(Invoice.created_at.desc(), Invoice.id.desc())
+    ).scalars()
+    return next((d for d in drafts if d.face_value == face_value and d.due_at == due_at), None)
 
 
 # ---------------------------------------------------------------- handlers
@@ -48,7 +88,7 @@ def _company_registered(e: DecodedEvent) -> None:
     elif company.uen_hash != uen_hash:
         company.uen_hash = uen_hash
         company.uen = None  # the verifier registered a different UEN than the application gave
-    company.name = e.args["name"]
+    company.name = e.args["name"].replace("\x00", "")  # the registry accepts NUL; Postgres text does not
     company.financier = bool(e.args["financier"])
     company.status = "verified"
     company.verified_at = e.block_time
@@ -57,13 +97,13 @@ def _company_registered(e: DecodedEvent) -> None:
 
 
 def _company_status_changed(e: DecodedEvent) -> None:
-    company = db.session.execute(db.select(Company).filter_by(wallet=e.args["wallet"])).scalar_one_or_none()
+    company = _registered_company(e.args["wallet"])
     if company:
         company.status = "verified" if e.args["active"] else "suspended"
 
 
 def _company_financier_changed(e: DecodedEvent) -> None:
-    company = db.session.execute(db.select(Company).filter_by(wallet=e.args["wallet"])).scalar_one_or_none()
+    company = _registered_company(e.args["wallet"])
     if company:
         company.financier = bool(e.args["financier"])
 
@@ -76,17 +116,10 @@ def _invoice_created(e: DecodedEvent) -> None:
     if inv is None:
         face_value = from_wei(a["faceValue"])
         due_at = datetime.fromtimestamp(int(a["dueDate"]), tz=timezone.utc)
-        draft = db.session.execute(
-            db.select(Invoice)
-            .filter_by(doc_hash=a["docHash"], supplier_wallet=a["supplier"], buyer_wallet=a["buyer"],
-                       invoice_key=a["invoiceKey"], token_id=None, status="draft")
-            .order_by(Invoice.created_at.desc())
-        ).scalars().first()
-        if draft is not None and (draft.face_value != face_value or draft.due_at != due_at):
-            draft = None
-        inv = draft or Invoice(supplier_wallet=a["supplier"], buyer_wallet=a["buyer"], doc_hash=a["docHash"],
-                               invoice_key=a["invoiceKey"], face_value=face_value, due_at=due_at)
-        if draft is None:
+        inv = matching_draft(a["supplier"], a["buyer"], a["invoiceKey"], a["docHash"], face_value, due_at)
+        if inv is None:
+            inv = Invoice(supplier_wallet=a["supplier"], buyer_wallet=a["buyer"], doc_hash=a["docHash"],
+                          invoice_key=a["invoiceKey"], face_value=face_value, due_at=due_at)
             db.session.add(inv)
     inv.token_id = int(a["tokenId"])
     inv.status = "pending"  # createInvoice always starts an invoice in Pending
@@ -161,6 +194,10 @@ def _decoded(row: ChainEvent) -> DecodedEvent:
                         log_index=row.log_index, block_number=row.block_number, block_time=row.block_time)
 
 
+def _has_subject(e: DecodedEvent) -> bool:
+    return e.name in COMPANY_EVENTS or (e.name in INVOICE_EVENTS and e.args.get("tokenId") is not None)
+
+
 def _subject_events(e: DecodedEvent, after: DecodedEvent | None = None) -> list[ChainEvent]:
     """Stored events about the same invoice or company as `e`, in chain order (only those after `after`)."""
     if e.name in INVOICE_EVENTS:
@@ -179,22 +216,44 @@ def _subject_events(e: DecodedEvent, after: DecodedEvent | None = None) -> list[
     return rows
 
 
+def _run_handler(row: ChainEvent) -> bool:
+    """Applies one stored event in a savepoint. A failure undoes only this event's effects, so indexing
+    goes on, and is recorded on the row: every sync retries it, and /api/stats counts it."""
+    try:
+        with db.session.begin_nested():
+            HANDLERS[row.name](_decoded(row))
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"[:MAX_ERROR_LENGTH]
+        if row.error is None:
+            log.exception("Handler for %s in %s (log %s) failed", row.name, row.tx_hash, row.log_index)
+        else:  # a retry that fails again: one line, so a permanent failure does not flood the log
+            log.warning("Handler for %s in %s (log %s) still fails: %s", row.name, row.tx_hash, row.log_index,
+                        error.splitlines()[0])
+        row.error = error
+        return False
+    row.error = None
+    return True
+
+
 def _rebuild(e: DecodedEvent) -> None:
-    """Replays every stored event of e's invoice or company in chain order."""
+    """Replays every stored event of e's invoice or company in chain order. Each event runs in its own
+    savepoint, so one failing event does not undo the others."""
     if e.name in INVOICE_EVENTS:
-        inv = _invoice(e)
-        if inv is not None:
-            inv.ask_price = inv.fee = inv.financier_wallet = inv.repaid_late = None
-            inv.confirmed_at = inv.listed_at = inv.funded_at = inv.settled_at = None
+        with db.session.begin_nested():  # a failed flush here must not roll back the whole batch
+            inv = _invoice(e)
+            if inv is not None:
+                inv.ask_price = inv.fee = inv.financier_wallet = inv.repaid_late = None
+                inv.confirmed_at = inv.listed_at = inv.funded_at = inv.settled_at = None
     for row in _subject_events(e):
-        HANDLERS[row.name](_decoded(row))
+        _run_handler(row)
 
 
 # ---------------------------------------------------------------- entry points
 
 
-def apply_events(events: list[DecodedEvent], attempts: int = 3) -> int:
-    """Stores and applies events not seen before. Returns how many were new.
+def apply_events(events: list[DecodedEvent], attempts: int = 3) -> tuple[int, int]:
+    """Stores and applies events not seen before. Returns (new, failed): how many were new, and how many of
+    those failed to apply (they stay stored with an error, and later syncs retry them).
 
     If a concurrent request stores one of the same events first, the unique key rejects the batch. The
     batch then runs again and skips the events that are now stored.
@@ -206,45 +265,75 @@ def apply_events(events: list[DecodedEvent], attempts: int = 3) -> int:
             db.session.rollback()
             if attempt == attempts - 1:
                 raise
-    return 0
+    return 0, 0
 
 
-def _apply_once(events: list[DecodedEvent]) -> int:
-    new = 0
+def _apply_once(events: list[DecodedEvent]) -> tuple[int, int]:
+    _serialise_indexing()
+    new = failed = 0
     for e in events:
         seen = db.session.execute(
             db.select(ChainEvent.id).filter_by(tx_hash=e.tx_hash, log_index=e.log_index)
         ).first()
         if seen:
-            continue
+            continue  # already applied, for example by an earlier receipt or the scan's overlap
         token_id = e.args.get("tokenId")
-        db.session.add(ChainEvent(
+        row = ChainEvent(
             tx_hash=e.tx_hash, log_index=e.log_index, block_number=e.block_number, block_time=e.block_time,
             contract=e.contract, name=e.name, token_id=int(token_id) if token_id is not None else None,
             args=e.args,
-        ))
+        )
+        db.session.add(row)
         db.session.flush()  # a duplicate (tx_hash, log_index) raises here and goes to the retry in apply_events
-        handler = HANDLERS.get(e.name)
-        if handler:
-            ordered = e.name in COMPANY_EVENTS or (e.name in INVOICE_EVENTS and token_id is not None)
-            out_of_order = ordered and bool(_subject_events(e, after=e))
-            # A failing handler must not stall indexing: keep the event, undo only its effects, and log it.
-            try:
-                with db.session.begin_nested():
-                    if out_of_order:
-                        _rebuild(e)
-                    else:
-                        handler(e)
-            except Exception:
-                log.exception("Handler for %s in %s (log %s) failed", e.name, e.tx_hash, e.log_index)
+        if e.name in HANDLERS:
+            if _has_subject(e) and _subject_events(e, after=e):
+                _rebuild(e)
+            else:
+                _run_handler(row)
+            failed += row.error is not None
         new += 1
     db.session.commit()
-    return new
+    return new, failed
 
 
-def sync(chain: ChainService, chunk_blocks: int, max_chunks: int, confirmations: int = 0) -> dict:
+def retry_failed(limit: int = RETRY_BATCH) -> None:
+    """Applies again up to `limit` events whose handler failed. Later events of the same subject were applied
+    without the failed one, so the whole subject is replayed. A passing outage, or a fix to the code or the
+    schema, then heals the data on the next sync. Each batch starts after the last one (by row id) and wraps
+    around, so events that keep failing cannot keep the others from a retry."""
+    global _retry_after_id
+    _serialise_indexing()
+    failed = db.select(ChainEvent).where(ChainEvent.error.is_not(None), ChainEvent.name.in_(HANDLERS))
+    rows = db.session.execute(
+        failed.where(ChainEvent.id > _retry_after_id).order_by(ChainEvent.id).limit(limit)).scalars().all()
+    if len(rows) < limit:  # wrap around to the start
+        seen = {row.id for row in rows}
+        rows += [row for row in db.session.execute(failed.order_by(ChainEvent.id).limit(limit - len(rows))).scalars()
+                 if row.id not in seen]
+    for row in rows:
+        if row.error is None:
+            continue  # healed by a replay earlier in this loop
+        e = _decoded(row)
+        if _has_subject(e):
+            _rebuild(e)
+        else:
+            _run_handler(row)
+    _retry_after_id = rows[-1].id if rows else 0
+    db.session.commit()
+
+
+def failed_event_count() -> int:
+    return db.session.scalar(db.select(func.count(ChainEvent.id)).where(ChainEvent.error.is_not(None)))
+
+
+def sync(chain: ChainService, chunk_blocks: int, max_chunks: int, confirmations: int = 0, overlap: int = 0) -> dict:
     """Scans contract logs from the last synced block up to `confirmations` blocks below the chain head,
-    so a short reorganisation at the head is not indexed by the scan."""
+    so a short reorganisation at the head is not indexed by the scan.
+
+    Each run first scans the last `overlap` blocks again. A load-balanced node that lags the one that
+    reported the head can return no logs for its newest blocks; the next run then picks them up. The rescan
+    also adds events of blocks that a reorganisation deeper than `confirmations` replaced, but it does not
+    remove events of the orphaned blocks. Events already stored are skipped and do not count as new."""
     state = db.session.get(SyncState, SYNC_KEY)
     if state is None:
         state = SyncState(key=SYNC_KEY, last_block=chain.start_block - 1)
@@ -253,19 +342,21 @@ def sync(chain: ChainService, chunk_blocks: int, max_chunks: int, confirmations:
     latest = chain.latest_block()
     target = latest - confirmations
     applied = 0
+    start = max(state.last_block + 1 - overlap, chain.start_block)
     for _ in range(max_chunks):
-        start = state.last_block + 1
         if start > target:
             break
         end = min(start + chunk_blocks - 1, target)
-        applied += apply_events(chain.events_between(start, end))
-        state.last_block = end
+        applied += apply_events(chain.events_between(start, end))[0]
+        state.last_block = max(state.last_block, end)  # the overlap and a lagging head never move it back
         db.session.commit()
+        start = end + 1
     if state.last_block >= target:
         state.updated_at = datetime.now(timezone.utc)  # mark the check even when no block was new
         db.session.commit()
+    retry_failed()
     return {"lastBlock": state.last_block, "latestBlock": latest, "safeBlock": target,
-            "behind": max(target - state.last_block, 0), "applied": applied}
+            "behind": max(target - state.last_block, 0), "applied": applied, "failedEvents": failed_event_count()}
 
 
 def sync_due(min_interval: int) -> bool:

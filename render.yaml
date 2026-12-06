@@ -8,7 +8,9 @@ services:
     region: singapore
     buildCommand: pip install -r requirements.txt
     # Free web services cannot use preDeployCommand, so migrations run before gunicorn starts.
-    startCommand: flask --app wsgi db upgrade && gunicorn wsgi:app --timeout 60
+    # One app process uses about 110 MB, so two workers fit the free 512 MB instance with room to spare.
+    # Requests mostly wait on the RPC node, so four threads per worker serve them side by side.
+    startCommand: flask --app wsgi db upgrade && gunicorn wsgi:app --workers 2 --threads 4 --timeout 60
     healthCheckPath: /api/config
     envVars:
       - key: SECRET_KEY

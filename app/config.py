@@ -49,11 +49,22 @@ class Config:
 
     # Minimum seconds between two background event syncs triggered by page loads.
     SYNC_MIN_INTERVAL = 20
-    # Block range per eth_getLogs call, and the most ranges one sync request may scan.
+    # Block range per eth_getLogs call. A background sync runs inside a page-load request, so it scans at
+    # most SYNC_BACKGROUND_CHUNKS ranges. The verifier's forced sync scans up to SYNC_MAX_CHUNKS.
     SYNC_CHUNK_BLOCKS = 5000
+    SYNC_BACKGROUND_CHUNKS = 2
     SYNC_MAX_CHUNKS = 20
     # The log scan stops this many blocks below the head, so a short reorganisation is not indexed.
     SYNC_CONFIRMATIONS = 2
+    # Each scan first reads this many blocks below its cursor again. Stored events are skipped.
+    SYNC_OVERLAP_BLOCKS = 64
+
+    # Most POST /api/tx requests per wallet and per client IP (IPv6: per /64) in each window. Each worker
+    # process counts separately. One transaction takes up to six requests while the page waits for the
+    # receipt. The IP limit is higher, because a class on one network can share a public address.
+    TX_RATE_WINDOW = 60
+    TX_RATE_LIMIT_WALLET = 60
+    TX_RATE_LIMIT_IP = 600
 
     # Development-only test wallet (static/js/dev-wallet.js) for UI testing against a local chain with
     # unlocked accounts. Ignored unless FLASK_DEBUG=1 and CHAIN_ID is a local chain, so it never loads in
