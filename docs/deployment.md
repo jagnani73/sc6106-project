@@ -1,0 +1,56 @@
+# Deployment guide
+
+This guide deploys the contracts to Sepolia with Remix and MetaMask, then deploys the web app to Render.
+
+## 1. Deploy the contracts with Remix
+
+Prerequisites: MetaMask on the Sepolia network, with Sepolia ETH from a faucet in the deployer wallet. The deployer wallet becomes the admin and verifier.
+
+1. Open https://remix.ethereum.org and create a blank workspace.
+2. Upload the repository's `contracts/` folder to the workspace root, so the files sit at `contracts/*.sol`.
+   The test files import `contracts/...` from the workspace root, so keep this layout.
+3. In the "Solidity Compiler" tab, set:
+   - Compiler: `0.8.28`
+   - Optimization: enabled, 200 runs
+   These match `scripts/build-abi.mjs`, so the deployed bytecode matches the committed ABIs.
+4. Optional: open the "Solidity Unit Testing" plugin, select `contracts/tests`, and run all tests.
+5. In "Deploy & Run Transactions", set the environment to "Injected Provider - MetaMask". Check that MetaMask shows Sepolia.
+6. Deploy in this order. Copy each address.
+   1. `TestSGD`, with no arguments.
+   2. `InvoiceRegistry`, with no arguments. Note the block number of this transaction on Etherscan.
+   3. `InvoiceMarket`, with these arguments:
+      - `registry_`: the InvoiceRegistry address
+      - `token_`: the TestSGD address
+      - `treasury_`: the wallet that receives platform fees
+      - `feeBps_`: `50` (0.5%)
+      - `gracePeriod_`: seconds before a late invoice can default, for example `86400` (1 day)
+7. On `InvoiceRegistry`, call `grantRole` with the value of `MARKET_ROLE()` and the InvoiceMarket address.
+   You can also do this later from the app's verifier page ("Grant role").
+8. Optional: on `InvoiceRegistry`, call `setBaseURI` with `https://<your-render-host>/api/tokens/`, so wallets can show invoice token metadata.
+9. Optional: verify the three contracts on Etherscan with Remix's contract verification plugin.
+
+## 2. Record the deployment
+
+1. Copy `deployments/sepolia.example.json` to `deployments/sepolia.json`.
+2. Fill in the three addresses and `startBlock`, the block of the InvoiceRegistry deployment.
+3. Commit `deployments/sepolia.json`. The app reads it at start-up.
+
+## 3. Deploy the app to Render
+
+> **Warning:** A free Render Postgres database expires 30 days after creation. Render deletes it 14 days after that. Create the Blueprint close to the demonstration and grading dates.
+
+1. In the Render dashboard, select **New > Blueprint**, and connect the GitHub repository. Render reads `render.yaml`.
+2. When Render asks for `ADMIN_WALLETS`, enter the deployer wallet address. Separate more than one address with commas.
+3. Deploy. The start command applies the database migrations, then starts gunicorn.
+4. Open the app and sign in with the admin wallet. On the verifier page, check that every deployment check shows "yes".
+5. Click "Sync events now" to index anything sent from Remix before the app existed.
+
+A free Render web service stops after 15 minutes without traffic, and the first request after that takes about one minute. Open the app a few minutes before a live demonstration.
+
+## 4. Prepare demo accounts
+
+Each role needs its own MetaMask account with a little Sepolia ETH for gas.
+
+1. With each account, open `/onboard`, sign in, and apply with a company name and UEN.
+2. With the admin account, open `/admin` and click "Verify on-chain" for each application.
+3. With each account, click "Get tSGD" in the header to receive test tokens.

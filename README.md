@@ -1,13 +1,154 @@
-# SC6106 Group Project: Enterprise Financial DApp
+# InvoiceChain: SME invoice financing without double financing
 
 Group project for SC6106 Blockchain Development Fundamentals (Part 1), Nanyang Technological University.
 
 **Author:** Yashvardhan Jagnani (G2608248H)
 
+InvoiceChain is a decentralised application (DApp) for invoice financing, also called factoring. A small supplier sells a buyer-confirmed invoice to a financier at a discount and gets cash before the due date. At maturity, the buyer pays the full amount to the financier.
+
+The DApp targets one fraud type: double financing. In that fraud, a supplier pledges the same invoice to more than one lender. Each lender sees only its own records, so no single lender can detect it. InvoiceChain keeps one shared registry of live invoices on Ethereum. The registry rejects a second invoice with the same supplier, buyer and invoice number, or the same document.
+
 ## Status
 
-The project is in setup. The problem statement and technology stack are not decided yet.
+| Part | State |
+| --- | --- |
+| Smart contracts | Built. Remix unit tests pass in the command-line runner. Not deployed to Sepolia yet. |
+| Flask API and indexer | Built. The pytest suite passes against Postgres. A local end-to-end run on a test EVM passed. |
+| Web pages | Built. Not yet tried in a browser with MetaMask, because the contracts are not on Sepolia yet. |
+| Sepolia deployment | Not done. See [docs/deployment.md](docs/deployment.md). |
+| Render deployment | Not done. `render.yaml` is ready. |
+| Report, diagrams, slides, video, user manual | Not started. |
+
+## How it works
+
+1. **Verify.** The platform verifier links each company wallet to its Singapore UEN with `registerCompany`. One UEN maps to one wallet.
+2. **Register.** The supplier uploads the invoice to the API. The API stores the document and invoice number off-chain and returns their hashes. The supplier then calls `createInvoice`, which mints an ERC-721 invoice token.
+3. **Confirm.** The buyer checks the document and calls `confirmInvoice`. Nobody can list an invoice that the buyer has not confirmed.
+4. **Finance.** The supplier calls `listInvoice` with an ask price below face value. A verified financier calls `fundInvoice`. The financier pays the ask price in tSGD, the supplier receives it less the platform fee, and the invoice token moves to the financier.
+5. **Repay.** At maturity the buyer calls `repayInvoice`. The market sends the face value to the token holder. After the due date and grace period, the holder can call `markDefault`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: createInvoice
+    Pending --> Confirmed: confirmInvoice (buyer)
+    Pending --> Rejected: rejectInvoice (buyer)
+    Pending --> Cancelled: cancelInvoice (supplier)
+    Confirmed --> Cancelled: cancelInvoice (supplier)
+    Confirmed --> Listed: listInvoice (supplier)
+    Listed --> Confirmed: delistInvoice (supplier)
+    Listed --> Funded: fundInvoice (financier)
+    Funded --> Repaid: repayInvoice (buyer)
+    Funded --> Defaulted: markDefault (holder)
+    Defaulted --> Repaid: repayInvoice (buyer)
+```
+
+A rejected or cancelled invoice releases its key and document hash, so the supplier can register a corrected invoice. A financed invoice never releases them.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Browser<br/>Jinja pages + web3.js] -- signs transactions --> M[MetaMask]
+    M -- JSON-RPC --> S[(Sepolia<br/>TestSGD, InvoiceRegistry,<br/>InvoiceMarket)]
+    U -- REST /api --> F[Flask API<br/>on Render]
+    F -- reads receipts and logs --> S
+    F -- SQLAlchemy --> D[(Postgres<br/>off-chain data + event cache)]
+```
+
+- **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. `POST /api/sync` scans logs for transactions sent outside the app, for example from Remix.
+- **Off-chain data.** Invoice numbers, documents and descriptions stay in Postgres. Only their keccak256 hashes go on-chain. The invoice page recomputes the document hash in the browser and compares it with the registry.
+- **Wallet sign-in.** The API uses a Sign-In with Ethereum style message (EIP-4361). The server checks that the signature recovers to the claimed address. A signature costs no gas.
+
+### Smart contracts
+
+| Contract | Purpose |
+| --- | --- |
+| `TestSGD` | ERC-20 test stablecoin with a faucet (100,000 tSGD per wallet per day). It has no value. |
+| `InvoiceRegistry` | Company registry and ERC-721 invoice tokens. Blocks duplicate invoice keys and document hashes. Only the market can move a token. |
+| `InvoiceMarket` | Listing, funding, repayment and default. Charges a platform fee (capped at 5%). Pausing stops new listings and funding, but repayment stays open. |
+
+The contracts use OpenZeppelin Contracts 5.6.1: `ERC20`, `ERC721`, `AccessControl`, `Pausable`, `ReentrancyGuard` and `SafeERC20`.
+
+### Security measures
+
+- Role-based access control: `VERIFIER_ROLE` registers companies, `MARKET_ROLE` changes invoice status, and `PAUSER_ROLE` pauses the market.
+- The registry checks every status transition, even when the market calls it.
+- `fundInvoice` takes a `maxPrice`, so a relist at a higher price cannot overcharge the financier.
+- The fee rate is fixed when an invoice is listed, so a later fee change cannot reduce what the supplier receives.
+- The market blocks self-dealing. The supplier or buyer cannot fund their own invoice.
+- State changes happen before token transfers, and the funding and repayment functions use `nonReentrant`.
+- The API checks file signatures on uploads, blocks cross-site writes and sends `nosniff` and frame-deny headers.
+
+## Repository layout
+
+```
+contracts/            Solidity sources
+contracts/tests/      Remix unit tests (*_test.sol) and test helpers
+app/                  Flask app: API (app/api), indexer, chain reader, models
+app/templates/        Jinja pages
+app/static/           JavaScript, CSS and contract ABIs (app/static/abi, generated)
+migrations/           Alembic migrations (Flask-Migrate)
+tests/                pytest API tests
+scripts/build-abi.mjs Compiles the contracts and writes the ABIs
+deployments/          Contract addresses per network
+docs/                 Project brief and deployment guide
+```
+
+## Local development
+
+Prerequisites: Python 3.13, Node.js with pnpm, Docker, and MetaMask with Sepolia ETH.
+
+1. Install the contract tooling:
+   ```bash
+   pnpm install
+   ```
+2. Start Postgres on port 5433:
+   ```bash
+   docker compose up -d
+   ```
+3. Create the Python environment:
+   ```bash
+   uv venv --python 3.13 .venv
+   uv pip install --python .venv -r requirements-dev.txt
+   ```
+4. Copy `.env.example` to `.env`. Set `SECRET_KEY` and `ADMIN_WALLETS`.
+5. Apply the migrations:
+   ```bash
+   .venv/Scripts/flask --app wsgi db upgrade
+   ```
+6. Start the server:
+   ```bash
+   .venv/Scripts/flask --app wsgi run
+   ```
+
+Without `deployments/sepolia.json`, the app runs but shows that the contracts are not deployed.
+
+## Tests
+
+- **Contracts.** The tests use Remix's `_test.sol` format. Run them in the Remix "Solidity Unit Testing" plugin, or from the command line:
+  ```bash
+  pnpm run test:contracts
+  ```
+  The command-line runner prints `dumpStorage` stack traces from Remix's simulator. They do not affect the results.
+- **API.** The tests use a separate `sc6106_test` database on the Docker server, and they create it if it is missing:
+  ```bash
+  .venv/Scripts/python -m pytest
+  ```
+
+After a contract change, run `pnpm run build:abi` and commit the new files in `app/static/abi`.
+
+## Deployment
+
+See [docs/deployment.md](docs/deployment.md) for the Remix deployment to Sepolia and the Render Blueprint.
+
+## Limitations
+
+- tSGD is a test token. A production system would settle in a regulated stablecoin or through a bank.
+- The verifier is one trusted role. A production system would check UENs against the ACRA register.
+- Invoice amounts, parties and due dates are public on-chain. Only the invoice number and document are hidden behind hashes.
+- A free Render Postgres database expires 30 days after creation.
 
 ## Documents
 
 - [Project brief](docs/SC6106%20Group%20Project.md): text copy of [SC6106 Group Project.docx](docs/SC6106%20Group%20Project.docx).
+- [Deployment guide](docs/deployment.md)

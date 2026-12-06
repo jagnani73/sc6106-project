@@ -1,0 +1,66 @@
+# Agent notes: SC6106 InvoiceChain
+
+Invoice financing DApp for the SC6106 group project. The brief is in `docs/SC6106 Group Project.md`. The README describes the product, architecture and status.
+
+## Identity and submission rules
+
+- Put "Yashvardhan Jagnani (G2608248H)" on every deliverable: README, report, slides and the app footer.
+- The team builds the project together and shares credit equally. Commits come from one account.
+- Before the final submission, remove course-internal notes. Search for "lecture", "slide", "week", "NTULearn" and "SC6106 Group Project.docx" references that cite course material.
+
+## Stack
+
+- Contracts: Solidity 0.8.28, OpenZeppelin 5.6.1, developed and deployed with Remix (course stack).
+- Backend: Flask 3, Flask-SQLAlchemy, Flask-Migrate (Alembic), psycopg 3, web3.py 8.
+- Frontend: Jinja templates, vanilla JavaScript, web3.js 4.16 and Pico CSS 2 from jsDelivr with SRI hashes.
+- Database: Postgres 17 in Docker for development (port 5433). Render Postgres in production.
+- Hosting: Render Blueprint (`render.yaml`). Network: Sepolia.
+
+## Commands
+
+| Task | Command |
+| --- | --- |
+| Install contract tooling | `pnpm install` |
+| Contract tests (Remix format) | `pnpm run test:contracts` |
+| Rebuild ABIs after a contract change | `pnpm run build:abi` |
+| Start the dev database | `docker compose up -d` |
+| Python environment | `uv venv --python 3.13 .venv` then `uv pip install --python .venv -r requirements-dev.txt` |
+| API tests | `.venv/Scripts/python -m pytest` |
+| New migration | `.venv/Scripts/flask --app wsgi db migrate -m "<message>"` |
+| Run the server | `.venv/Scripts/flask --app wsgi run` |
+| Index chain events | `.venv/Scripts/flask --app wsgi sync-chain` |
+
+Ask the user before you run `flask db upgrade` on any database other than the test database.
+
+## Tests
+
+This repository needs tests: the brief grades smart contract testing. Write and maintain contract tests and API tests. This overrides the global no-tests default.
+
+- Contract tests live in `contracts/tests/*_test.sol` and use `remix_tests.sol`. They must run in the Remix plugin and in the `remix-tests` CLI.
+- Remix runs every public function without parameters in a test contract as a test. Keep helpers and state `internal` or `private`.
+- Remix sends every call from the test contract. Use `Actor` contracts to give each role its own `msg.sender`.
+- Check custom errors by selector: `Assert.equal(_sel(data), bytes32(Contract.Error.selector), ...)`.
+- API tests use a FakeChain (`tests/conftest.py`) and a separate `sc6106_test` database. Signatures in auth tests are real.
+
+## Conventions
+
+- Contracts import OpenZeppelin as `@openzeppelin/contracts@5.6.1/...`. Remix resolves this through unpkg. `scripts/build-abi.mjs` maps it to `node_modules`. Change both the import paths and `OZ_VERSION` together.
+- Test files import contracts from the workspace root (`contracts/...`). Relative imports break the `remix-tests` CLI on Windows: it passes backslash paths, and solc then resolves `../X.sol` to `X.sol`.
+- After a contract change, run `pnpm run build:abi` and commit `app/static/abi/*.json`. Render does not run Node.
+- The server never signs transactions. The chain is the source of truth. `app/indexer.py` applies each event once, keyed by `(tx_hash, log_index)`. To react to a new event, add a handler to `HANDLERS`.
+- Only `POST /api/tx` and `POST /api/sync` write chain data. Both read logs from the node, never from the client.
+- Escape every dynamic string in page scripts with `App.escape` before you put it in `innerHTML`.
+- Amounts: tSGD has 18 decimals. The database stores `Numeric(38, 18)` in tSGD units. The API returns decimal strings.
+- Dates: invoices fall due at 23:59:59 Singapore time (UTC+8) on the due date.
+
+## Gotchas
+
+- `remix-tests` prints `dumpStorage ... existing account` stack traces. They come from the Remix simulator and do not mean a test failed.
+- The Remix simulator RPC server (`ethsim`) is not spec-compliant: every log has `logIndex` 0x1, and `eth_getLogs` needs exactly one lowercase address and a `topics` array. Do not change app code for it. Real Sepolia nodes follow the spec.
+- Free Render web services cannot use `preDeployCommand`, so `render.yaml` runs migrations in the start command.
+- A free Render Postgres database expires 30 days after creation.
+- On Windows, an inline `python -c` or heredoc that writes non-ASCII bytes can fail mid-write and leave the target file empty. Use the editor tools for file edits.
+
+## Documentation to keep in step
+
+After a change to architecture, data flow or the API, update `README.md` (status table, architecture, contracts) and `docs/deployment.md`. Keep `.env.example` in step with `app/config.py`.
