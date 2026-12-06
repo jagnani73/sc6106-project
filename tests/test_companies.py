@@ -28,12 +28,52 @@ def test_application_is_pending_with_uen_hash(client):
     assert body["uenHash"] == uen_hash("201912345A")
 
 
-def test_one_uen_per_wallet(client, new_client):
+def test_applying_first_cannot_squat_a_uen(client, new_client):
+    squatter = new_client()
+    sign_in(squatter, Account.create())
+    assert apply(squatter).status_code == 201
     sign_in(client, Account.create())
-    assert apply(client).status_code == 201
+    assert apply(client).status_code == 201  # the real owner can still apply
+
+
+def test_verified_uen_is_taken(client, chain, new_client):
+    verify_company(client, chain, Account.create(), "Acme Components Pte Ltd", "201912345A")
     other = new_client()
     sign_in(other, Account.create())
     assert apply(other).status_code == 409
+
+
+def test_registration_rejects_rival_applications_without_stalling(client, chain, new_client):
+    """A pending application must not block indexing when the verifier registers its UEN for another
+    wallet, for example straight from Remix."""
+    squatter = new_client()
+    sign_in(squatter, Account.create())
+    apply(squatter)
+    owner = Account.create().address.lower()
+    sign_in(client, Account.create())
+    h = tx()
+    args = {"wallet": owner, "uenHash": uen_hash("201912345A"), "name": "Acme Components Pte Ltd"}
+    chain.mine(h, chain.event("CompanyRegistered", args, h))
+    assert client.post("/api/tx", json={"txHash": h}).get_json()["applied"] == 1
+
+    rejected = squatter.get("/api/me").get_json()["company"]
+    assert rejected["status"] == "rejected"
+    assert rejected["reviewNote"] == "This UEN was verified for another wallet."
+    admin = new_client()
+    sign_in(admin, ADMIN)
+    verified = [c for c in admin.get("/api/companies").get_json() if c["status"] == "verified"]
+    assert [c["wallet"] for c in verified] == [owner]
+
+
+def test_on_chain_name_replaces_the_application_name(client, chain):
+    account = Account.create()
+    sign_in(client, account)
+    apply(client, name="Bank Of Somewhere Pte Ltd")  # renamed after the verifier read the application
+    h = tx()
+    chain.mine(h, chain.event("CompanyRegistered", {
+        "wallet": account.address.lower(), "uenHash": uen_hash("201912345A"), "name": "Acme Components Pte Ltd"}, h))
+    client.post("/api/tx", json={"txHash": h})
+    assert client.get("/api/me").get_json()["company"]["name"] == "Acme Components Pte Ltd"
 
 
 def test_company_registered_event_verifies_and_is_idempotent(client, chain):

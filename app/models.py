@@ -4,7 +4,8 @@ confidential invoice details (number, document, description) that never go on-ch
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import JSON, BigInteger, Date, DateTime, LargeBinary, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import (JSON, BigInteger, Date, DateTime, Index, LargeBinary, Numeric, String, Text, UniqueConstraint,
+                        text)
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from .extensions import db
@@ -19,13 +20,20 @@ Amount = Numeric(38, 18)
 
 
 class Company(db.Model):
+    """One row per wallet. Several wallets may apply with the same UEN; the verifier decides, and the chain
+    then links the UEN to exactly one wallet. So only verified or suspended rows must have a unique UEN."""
+
     __tablename__ = "companies"
+    __table_args__ = (
+        Index("uq_companies_uen_hash_registered", "uen_hash", unique=True,
+              postgresql_where=text("status IN ('verified', 'suspended')")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     wallet: Mapped[str] = mapped_column(String(42), unique=True)  # lowercase hex
-    name: Mapped[str] = mapped_column(String(200))
-    uen: Mapped[str | None] = mapped_column(String(10), unique=True)  # None when registered outside the app
-    uen_hash: Mapped[str] = mapped_column(String(66), unique=True)
+    name: Mapped[str] = mapped_column(String(200))  # the on-chain name once verified
+    uen: Mapped[str | None] = mapped_column(String(10), index=True)  # None when registered outside the app
+    uen_hash: Mapped[str] = mapped_column(String(66), index=True)
     email: Mapped[str | None] = mapped_column(String(254))
     # pending -> verified (on-chain CompanyRegistered) | rejected (off-chain review)
     # verified <-> suspended (on-chain CompanyStatusChanged)
@@ -47,6 +55,8 @@ class Invoice(db.Model):
 
     invoice_number: Mapped[str | None] = mapped_column(String(64))
     invoice_number_hash: Mapped[str | None] = mapped_column(String(66))
+    # keccak256(supplier UEN hash, buyer UEN hash, invoice number hash), the registry's duplicate key
+    invoice_key: Mapped[str | None] = mapped_column(String(66))
     doc_hash: Mapped[str] = mapped_column(String(66), index=True)
     document: Mapped[bytes | None] = deferred(mapped_column(LargeBinary))
     document_name: Mapped[str | None] = mapped_column(String(255))

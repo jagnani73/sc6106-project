@@ -57,6 +57,7 @@ App.start(async () => {
           ${row('Registered', inv.registeredTx ? `${App.dateTime(inv.registeredAt)} · ${App.txLink(inv.registeredTx)}` : 'Not yet')}
           ${row('Document hash', `<span class="mono">${e(inv.docHash)}</span>`)}
           ${row('Invoice number hash', `<span class="mono">${e(inv.invoiceNumberHash || '–')}</span>`)}
+          ${row('Registry key', `<span class="mono">${e(inv.invoiceKey || '–')}</span>`)}
         </tbody></table>
         <div class="actions">
           ${inv.hasDocument ? `<a role="button" class="secondary outline" href="/api/invoices/${inv.id}/document" target="_blank" rel="noopener">Open document</a>

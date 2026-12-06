@@ -110,9 +110,9 @@ def create_invoice():
     number_hash = bytes(Web3.keccak(text=number))
     doc_hash = bytes(Web3.keccak(document))
 
+    key = invoice_key(bytes.fromhex(supplier.uen_hash[2:]), bytes.fromhex(buyer.uen_hash[2:]), number_hash)
     chain = get_chain()
     if chain.configured:
-        key = invoice_key(bytes.fromhex(supplier.uen_hash[2:]), bytes.fromhex(buyer.uen_hash[2:]), number_hash)
         checks = (("invoice_number", chain.token_for_key(key)), ("document", chain.token_for_doc(doc_hash)))
         for kind, existing in checks:
             if existing:
@@ -126,7 +126,7 @@ def create_invoice():
 
     inv = Invoice(
         supplier_wallet=supplier.wallet, buyer_wallet=buyer.wallet, invoice_number=number,
-        invoice_number_hash=to_hex(number_hash), doc_hash=to_hex(doc_hash), document=document,
+        invoice_number_hash=to_hex(number_hash), invoice_key=to_hex(key), doc_hash=to_hex(doc_hash), document=document,
         document_name=upload.filename[:255], document_type=upload.mimetype, description=description,
         face_value=face_value, issue_date=issue, due_at=due_timestamp(due), status="draft",
     )

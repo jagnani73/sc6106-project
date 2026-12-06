@@ -114,9 +114,14 @@ App.start(async () => {
     const pending = companies.filter((c) => c.status === 'pending');
     const others = companies.filter((c) => ['verified', 'suspended'].includes(c.status));
 
+    // Several wallets may claim one UEN. Verifying one rejects the others, so flag the conflict.
+    const claims = {};
+    pending.forEach((c) => { claims[c.uenHash] = (claims[c.uenHash] || 0) + 1; });
     const pendingRows = document.getElementById('pending-rows');
     pendingRows.innerHTML = pending.length ? pending.map((c, i) => `<tr>
-        <td>${e(c.name)}</td><td class="mono">${e(c.uen)}</td><td>${e(c.email)}</td>
+        <td>${e(c.name)}</td>
+        <td class="mono">${e(c.uen)}${claims[c.uenHash] > 1 ? '<br><span class="badge rejected">claimed by several wallets</span>' : ''}</td>
+        <td>${e(c.email)}</td>
         <td>${App.addressLink(c.wallet)}</td><td>${App.date(c.appliedAt)}</td>
         <td><div class="actions"><button data-i="${i}" data-kind="verify">Verify on-chain</button>
           <button class="secondary outline" data-i="${i}" data-kind="reject">Reject</button></div></td></tr>`).join('')

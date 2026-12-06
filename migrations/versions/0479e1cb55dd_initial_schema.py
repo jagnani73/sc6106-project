@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 68d024070be6
+Revision ID: 0479e1cb55dd
 Revises: 
-Create Date: 2026-12-06 17:10:10.867734
+Create Date: 2026-12-06 17:32:28.384411
 
 """
 from alembic import op
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = '68d024070be6'
+revision = '0479e1cb55dd'
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -48,10 +48,13 @@ def upgrade():
     sa.Column('verified_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('verify_tx', sa.String(length=66), nullable=True),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('uen'),
-    sa.UniqueConstraint('uen_hash'),
     sa.UniqueConstraint('wallet')
     )
+    with op.batch_alter_table('companies', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_companies_uen'), ['uen'], unique=False)
+        batch_op.create_index(batch_op.f('ix_companies_uen_hash'), ['uen_hash'], unique=False)
+        batch_op.create_index('uq_companies_uen_hash_registered', ['uen_hash'], unique=True, postgresql_where=sa.text("status IN ('verified', 'suspended')"))
+
     op.create_table('duplicate_attempts',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('supplier_wallet', sa.String(length=42), nullable=False),
@@ -69,6 +72,7 @@ def upgrade():
     sa.Column('financier_wallet', sa.String(length=42), nullable=True),
     sa.Column('invoice_number', sa.String(length=64), nullable=True),
     sa.Column('invoice_number_hash', sa.String(length=66), nullable=True),
+    sa.Column('invoice_key', sa.String(length=66), nullable=True),
     sa.Column('doc_hash', sa.String(length=66), nullable=False),
     sa.Column('document', sa.LargeBinary(), nullable=True),
     sa.Column('document_name', sa.String(length=255), nullable=True),
@@ -119,6 +123,11 @@ def downgrade():
 
     op.drop_table('invoices')
     op.drop_table('duplicate_attempts')
+    with op.batch_alter_table('companies', schema=None) as batch_op:
+        batch_op.drop_index('uq_companies_uen_hash_registered', postgresql_where=sa.text("status IN ('verified', 'suspended')"))
+        batch_op.drop_index(batch_op.f('ix_companies_uen_hash'))
+        batch_op.drop_index(batch_op.f('ix_companies_uen'))
+
     op.drop_table('companies')
     with op.batch_alter_table('chain_events', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_chain_events_token_id'))

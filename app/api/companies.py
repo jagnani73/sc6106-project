@@ -1,5 +1,5 @@
 """Company onboarding. A company applies off-chain. The verifier then calls registerCompany on-chain
-from the admin page, and the CompanyRegistered event marks the company verified."""
+from the admin page, and the CompanyRegistered event marks the company verified and sets its name."""
 
 import re
 
@@ -41,9 +41,14 @@ def apply_company():
     company = company_of(wallet)
     if company and company.status not in ("pending", "rejected"):
         raise ApiError(409, "Your company is already verified. Contact the verifier to change its details.")
-    taken = db.session.execute(select(Company).where(Company.uen == uen, Company.wallet != wallet)).scalar()
-    if taken:
-        raise ApiError(409, "Another wallet has already applied with this UEN.")
+    # Pending applications may share a UEN, so nobody can block the real owner by applying first. The
+    # verifier picks one; registering it on-chain rejects the others. A verified UEN stays taken.
+    registered = db.session.execute(
+        select(Company).where(Company.uen_hash == uen_hash(uen), Company.wallet != wallet,
+                              Company.status.in_(("verified", "suspended")))
+    ).scalar()
+    if registered:
+        raise ApiError(409, "This UEN is already verified for another wallet. Contact the verifier.")
 
     if company is None:
         company = Company(wallet=wallet)

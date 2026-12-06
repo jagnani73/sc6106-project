@@ -1,6 +1,7 @@
 """Applies decoded chain events to the database. Every handler is idempotent through ChainEvent's
 (tx_hash, log_index) unique key, so the same event can arrive from a receipt and from a log scan."""
 
+import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -10,6 +11,7 @@ from .chain import ChainService, DecodedEvent
 from .extensions import db
 from .models import ChainEvent, Company, Invoice, SyncState
 
+log = logging.getLogger(__name__)
 STATUS_NAMES = ["none", "pending", "confirmed", "rejected", "cancelled", "listed", "funded", "repaid", "defaulted"]
 SYNC_KEY = "events"
 WEI = Decimal(10) ** 18
@@ -27,14 +29,25 @@ def _invoice(event: DecodedEvent) -> Invoice | None:
 
 
 def _company_registered(e: DecodedEvent) -> None:
-    wallet = e.args["wallet"]
+    """The chain is authoritative: its wallet, UEN hash and name replace whatever the application said."""
+    wallet, uen_hash = e.args["wallet"], e.args["uenHash"]
+    # The registry links a UEN to one wallet only, so competing applications for this UEN lose.
+    rivals = db.session.execute(
+        db.select(Company).where(Company.uen_hash == uen_hash, Company.wallet != wallet,
+                                 Company.status.in_(("pending", "rejected")))
+    ).scalars()
+    for rival in rivals:
+        rival.status = "rejected"
+        rival.review_note = "This UEN was verified for another wallet."
+
     company = db.session.execute(db.select(Company).filter_by(wallet=wallet)).scalar_one_or_none()
     if company is None:
-        company = Company(wallet=wallet, name=e.args["name"], uen=None, uen_hash=e.args["uenHash"])
+        company = Company(wallet=wallet, uen=None, uen_hash=uen_hash)
         db.session.add(company)
-    elif company.uen_hash != e.args["uenHash"]:
-        company.uen_hash = e.args["uenHash"]
+    elif company.uen_hash != uen_hash:
+        company.uen_hash = uen_hash
         company.uen = None  # the verifier registered a different UEN than the application gave
+    company.name = e.args["name"]
     company.status = "verified"
     company.verified_at = e.block_time
     company.verify_tx = e.tx_hash
@@ -48,19 +61,25 @@ def _company_status_changed(e: DecodedEvent) -> None:
 
 
 def _invoice_created(e: DecodedEvent) -> None:
+    """Links the matching draft to its token. A draft matches only if every on-chain term equals it, so a
+    token can never show off-chain details (number, document, description) that its key does not back."""
     a = e.args
+    face_value = from_wei(a["faceValue"])
+    due_at = datetime.fromtimestamp(int(a["dueDate"]), tz=timezone.utc)
     draft = db.session.execute(
         db.select(Invoice)
-        .filter_by(doc_hash=a["docHash"], supplier_wallet=a["supplier"], token_id=None, status="draft")
+        .filter_by(doc_hash=a["docHash"], supplier_wallet=a["supplier"], buyer_wallet=a["buyer"],
+                   invoice_key=a["invoiceKey"], token_id=None, status="draft")
         .order_by(Invoice.created_at.desc())
     ).scalars().first()
-    inv = draft or Invoice(supplier_wallet=a["supplier"], doc_hash=a["docHash"])
+    if draft is not None and (draft.face_value != face_value or draft.due_at != due_at):
+        draft = None
+    inv = draft or Invoice(supplier_wallet=a["supplier"], buyer_wallet=a["buyer"], doc_hash=a["docHash"],
+                           invoice_key=a["invoiceKey"], face_value=face_value, due_at=due_at)
     if draft is None:
         db.session.add(inv)
     inv.token_id = int(a["tokenId"])
-    inv.buyer_wallet = a["buyer"]
-    inv.face_value = from_wei(a["faceValue"])  # the chain value wins over the draft
-    inv.due_at = datetime.fromtimestamp(int(a["dueDate"]), tz=timezone.utc)
+    inv.status = "pending"  # createInvoice always starts an invoice in Pending
     inv.registered_at = e.block_time
     inv.registered_tx = e.tx_hash
 
@@ -153,10 +172,15 @@ def _apply_once(events: list[DecodedEvent]) -> int:
             contract=e.contract, name=e.name, token_id=int(token_id) if token_id is not None else None,
             args=e.args,
         ))
+        db.session.flush()  # a duplicate (tx_hash, log_index) raises here and goes to the retry in apply_events
         handler = HANDLERS.get(e.name)
         if handler:
-            handler(e)
-        db.session.flush()
+            # A failing handler must not stall indexing: keep the event, undo only its effects, and log it.
+            try:
+                with db.session.begin_nested():
+                    handler(e)
+            except Exception:
+                log.exception("Handler for %s in %s (log %s) failed", e.name, e.tx_hash, e.log_index)
         new += 1
     db.session.commit()
     return new

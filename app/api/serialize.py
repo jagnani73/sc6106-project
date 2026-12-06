@@ -80,6 +80,7 @@ def invoice_json(inv: Invoice, names: dict[str, str], details: bool) -> dict:
         data.update({
             "invoiceNumber": inv.invoice_number,
             "invoiceNumberHash": inv.invoice_number_hash,
+            "invoiceKey": inv.invoice_key,
             "description": inv.description,
             "issueDate": inv.issue_date.isoformat() if inv.issue_date else None,
             "documentName": inv.document_name,

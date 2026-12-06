@@ -73,6 +73,18 @@ def test_receipt_and_sync_do_not_double_apply(client, chain):
     assert client.post("/api/sync", json={}).get_json()["applied"] == 0
 
 
+def test_failing_handler_does_not_stall_sync(client, chain):
+    chain.head = 110
+    bad = chain.event("InvoiceStatusChanged", {"tokenId": 1, "from": 0, "to": 99}, tx(), block=104)
+    good = registered(chain, 106, Account.create().address.lower(), "Later Pte Ltd", "202200002E")
+    chain.logs = [bad, good]
+
+    result = client.post("/api/sync", json={}).get_json()
+    assert (result["applied"], result["lastBlock"]) == (2, 110)  # both stored, cursor moved past the bad one
+    sign_in(client, ADMIN)
+    assert [c["name"] for c in client.get("/api/companies").get_json()] == ["Later Pte Ltd"]
+
+
 def test_config_reports_chain(client):
     body = client.get("/api/config").get_json()
     assert body["configured"] is True

@@ -69,13 +69,17 @@ def listed(parties, ask_tsgd, face_tsgd=10000, token_id=1):
     )
 
 
-def register_on_chain(parties, chain, created, token_id=1):
+def created_event(parties, created, token_id=1, **overrides):
+    """The InvoiceCreated event that createInvoice emits for a draft's createArgs."""
     args = created["createArgs"]
-    mine_and_report(parties["supplier"]["client"], chain,
-                    ("InvoiceCreated", {
-                        "tokenId": token_id, "supplier": parties["supplier"]["wallet"], "buyer": args["buyer"].lower(),
-                        "faceValue": args["faceValueWei"], "dueDate": args["dueDate"],
-                        "invoiceKey": "0x" + "11" * 32, "docHash": args["docHash"]}),
+    return ("InvoiceCreated", {
+        "tokenId": token_id, "supplier": parties["supplier"]["wallet"], "buyer": args["buyer"].lower(),
+        "faceValue": args["faceValueWei"], "dueDate": args["dueDate"],
+        "invoiceKey": created["invoice"]["invoiceKey"], "docHash": args["docHash"], **overrides})
+
+
+def register_on_chain(parties, chain, created, token_id=1):
+    mine_and_report(parties["supplier"]["client"], chain, created_event(parties, created, token_id),
                     status_change(token_id, "none", "pending"))
 
 
@@ -205,13 +209,38 @@ def test_full_lifecycle_through_events(parties, chain, client):
     assert stats["verifiedCompanies"] == 4
 
 
+@pytest.mark.parametrize("override", [
+    {"invoiceKey": "0x" + "44" * 32},   # a different invoice number on-chain
+    {"faceValue": str(9999 * WEI)},     # a different amount
+    {"dueDate": 1_900_000_000},         # a different due date
+])
+def test_draft_links_only_when_every_term_matches(parties, chain, override):
+    created = draft(parties).get_json()
+    mine_and_report(parties["supplier"]["client"], chain, created_event(parties, created, **override))
+    rows = parties["supplier"]["client"].get("/api/invoices?view=supplier").get_json()
+    by_status = {r["status"]: r for r in rows}
+    # The draft keeps its confidential details; the token is indexed without them.
+    assert by_status["draft"]["invoiceNumber"] == "INV-2026-001"
+    assert by_status["draft"]["tokenId"] is None
+    assert by_status["pending"]["tokenId"] == 1
+    assert by_status["pending"]["invoiceNumber"] is None
+
+
+def test_draft_stores_the_registry_key(parties):
+    created = draft(parties).get_json()
+    expected = invoice_key(bytes.fromhex(uen_hash("201912345A")[2:]), bytes.fromhex(uen_hash("198700001K")[2:]),
+                           bytes(Web3.keccak(text="INV-2026-001")))
+    assert created["invoice"]["invoiceKey"] == "0x" + expected.hex()
+
+
 def test_invoice_created_outside_the_app_is_indexed(parties, chain):
     mine_and_report(parties["supplier"]["client"], chain, ("InvoiceCreated", {
         "tokenId": 9, "supplier": parties["supplier"]["wallet"], "buyer": parties["buyer"]["wallet"],
         "faceValue": str(500 * WEI), "dueDate": 1_900_000_000, "invoiceKey": "0x" + "22" * 32,
         "docHash": "0x" + "33" * 32}))
     rows = parties["supplier"]["client"].get("/api/invoices?view=supplier").get_json()
-    assert [(r["tokenId"], r["faceValue"], r["invoiceNumber"]) for r in rows] == [(9, "500", None)]
+    summary = [(r["tokenId"], r["status"], r["faceValue"], r["invoiceNumber"]) for r in rows]
+    assert summary == [(9, "pending", "500", None)]
 
 
 def test_delist_clears_ask_price(parties, chain):
