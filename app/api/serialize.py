@@ -1,0 +1,88 @@
+"""JSON views of the models. Confidential invoice fields go only to viewers allowed to see them."""
+
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from ..extensions import db
+from ..models import Company, Invoice
+
+
+def iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
+
+
+def amount(value: Decimal | None) -> str | None:
+    return None if value is None else format(value.normalize(), "f")
+
+
+def company_json(c: Company, full: bool = False) -> dict:
+    data = {"wallet": c.wallet, "name": c.name, "status": c.status}
+    if full:
+        data.update({
+            "id": c.id, "uen": c.uen, "uenHash": c.uen_hash, "email": c.email, "reviewNote": c.review_note,
+            "appliedAt": iso(c.applied_at), "verifiedAt": iso(c.verified_at), "verifyTx": c.verify_tx,
+        })
+    return data
+
+
+def company_names(wallets: set[str]) -> dict[str, str]:
+    wallets = {w for w in wallets if w}
+    if not wallets:
+        return {}
+    rows = db.session.execute(db.select(Company.wallet, Company.name).where(Company.wallet.in_(wallets))).all()
+    return {w: n for w, n in rows}
+
+
+def pricing(inv: Invoice, now: datetime | None = None) -> dict:
+    """Discount and annualised yield of the ask price, measured from now (or from funding) to maturity."""
+    if inv.ask_price is None or not inv.face_value:
+        return {"discountPct": None, "yieldApr": None}
+    start = inv.funded_at or now or datetime.now(timezone.utc)
+    due = inv.due_at if inv.due_at.tzinfo else inv.due_at.replace(tzinfo=timezone.utc)
+    days = max((due - start).total_seconds() / 86400, 1 / 24)
+    gain = inv.face_value - inv.ask_price
+    return {
+        "discountPct": round(float(gain / inv.face_value * 100), 2),
+        "yieldApr": round(float(gain / inv.ask_price) * 365 / days * 100, 2),
+    }
+
+
+def invoice_json(inv: Invoice, names: dict[str, str], details: bool) -> dict:
+    data = {
+        "id": inv.id,
+        "tokenId": inv.token_id,
+        "status": inv.status,
+        "supplier": {"wallet": inv.supplier_wallet, "name": names.get(inv.supplier_wallet)},
+        "buyer": {"wallet": inv.buyer_wallet, "name": names.get(inv.buyer_wallet)},
+        "financier": (
+            {"wallet": inv.financier_wallet, "name": names.get(inv.financier_wallet)} if inv.financier_wallet else None
+        ),
+        "faceValue": amount(inv.face_value),
+        "askPrice": amount(inv.ask_price),
+        "fee": amount(inv.fee),
+        "dueAt": iso(inv.due_at),
+        "docHash": inv.doc_hash,
+        "repaidLate": inv.repaid_late,
+        "createdAt": iso(inv.created_at),
+        "registeredAt": iso(inv.registered_at),
+        "registeredTx": inv.registered_tx,
+        "confirmedAt": iso(inv.confirmed_at),
+        "listedAt": iso(inv.listed_at),
+        "fundedAt": iso(inv.funded_at),
+        "settledAt": iso(inv.settled_at),
+        **pricing(inv),
+    }
+    if details:
+        data.update({
+            "invoiceNumber": inv.invoice_number,
+            "invoiceNumberHash": inv.invoice_number_hash,
+            "description": inv.description,
+            "issueDate": inv.issue_date.isoformat() if inv.issue_date else None,
+            "documentName": inv.document_name,
+            "hasDocument": inv.document_name is not None,
+        })
+    return data

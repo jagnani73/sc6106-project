@@ -1,0 +1,49 @@
+"""Configuration read from environment variables (and .env in development)."""
+
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _database_url() -> str:
+    """Render gives postgres:// or postgresql:// URLs. SQLAlchemy needs the psycopg 3 driver name."""
+    url = os.environ.get("DATABASE_URL", "")
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+def _wallets(value: str) -> list[str]:
+    return [w.strip().lower() for w in value.split(",") if w.strip()]
+
+
+class Config:
+    SECRET_KEY = os.environ.get("SECRET_KEY")
+    DEBUG = os.environ.get("FLASK_DEBUG", "0") == "1"
+
+    SQLALCHEMY_DATABASE_URI = _database_url()
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SECURE = not DEBUG
+    PERMANENT_SESSION_LIFETIME = 60 * 60 * 8
+
+    MAX_CONTENT_LENGTH = 3 * 1024 * 1024
+    MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+
+    CHAIN_ID = int(os.environ.get("CHAIN_ID", "11155111"))
+    RPC_URL = os.environ.get("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com")
+    EXPLORER_URL = os.environ.get("EXPLORER_URL", "https://sepolia.etherscan.io")
+    DEPLOYMENT_FILE = os.environ.get("DEPLOYMENT_FILE", "deployments/sepolia.json")
+
+    ADMIN_WALLETS = _wallets(os.environ.get("ADMIN_WALLETS", ""))
+
+    # Minimum seconds between two background event syncs triggered by page loads.
+    SYNC_MIN_INTERVAL = 20
+    # Block range per eth_getLogs call, and the most ranges one sync request may scan.
+    SYNC_CHUNK_BLOCKS = 5000
+    SYNC_MAX_CHUNKS = 20
