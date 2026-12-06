@@ -81,12 +81,15 @@ const App = (() => {
     return typeof window.ethereum !== 'undefined';
   }
 
-  async function connect() {
+  // `preferred`: the account to act as. Defaults to the signed-in wallet, so the app keeps using it even when
+  // MetaMask has several accounts connected to this site.
+  async function connect(preferred) {
     if (!state.config.configured) throw new Error('The contracts are not deployed yet.');
     if (!hasWallet()) throw new Error('MetaMask is not installed. Install it from metamask.io, then reload this page.');
     state.web3 = state.web3 || new Web3(window.ethereum);
-    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-    state.account = accounts[0].toLowerCase();
+    const accounts = (await window.ethereum.request({ method: 'eth_requestAccounts' })).map((a) => a.toLowerCase());
+    const want = preferred || (state.me && state.me.wallet);
+    state.account = want && accounts.includes(want) ? want : accounts[0];
     await ensureChain();
     const c = state.config.contracts;
     state.contracts.token = new state.web3.eth.Contract(state.abis.TestSGD, c.TestSGD);
@@ -106,8 +109,29 @@ const App = (() => {
     }
   }
 
+  // Opens MetaMask's account picker. Without it, MetaMask only returns the account already connected to this
+  // site, so a user could never sign in as a different account. Returns the chosen address if exactly one.
+  async function pickAccount() {
+    try {
+      const permissions = await window.ethereum.request({
+        method: 'wallet_requestPermissions',
+        params: [{ eth_accounts: {} }],
+      });
+      const accounts = (permissions || [])
+        .filter((p) => p.parentCapability === 'eth_accounts')
+        .flatMap((p) => p.caveats || [])
+        .filter((c) => c.type === 'restrictReturnedAccounts')
+        .flatMap((c) => c.value || []);
+      return accounts.length === 1 ? accounts[0].toLowerCase() : null;
+    } catch (err) {
+      if (err && err.code === -32601) return null; // a wallet without the picker: fall back to eth_requestAccounts
+      throw err;
+    }
+  }
+
   async function signIn() {
-    const account = await connect();
+    if (!hasWallet()) throw new Error('MetaMask is not installed. Install it from metamask.io, then reload this page.');
+    const account = await connect(await pickAccount());
     const { message } = await api('/auth/nonce', { method: 'POST', body: { address: account } });
     const signature = await window.ethereum.request({
       method: 'personal_sign',
@@ -292,7 +316,7 @@ const App = (() => {
       try {
         await connect();
         if (state.account !== state.me.wallet) {
-          banner(`MetaMask is on ${short(state.account)}, but you signed in as ${short(state.me.wallet)}. Switch accounts or sign in again.`, true);
+          banner(`You signed in as ${short(state.me.wallet)}, but MetaMask has not connected that account to this site. Click "Sign out", then sign in again and pick the account in MetaMask.`, true);
         }
         await refreshBalance();
       } catch (err) {
