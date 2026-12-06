@@ -107,7 +107,7 @@ table.data td, table.data th { vertical-align: middle; }
 .timeline { list-style: none; padding-left: 0; }
 .timeline li { border-left: 3px solid var(--pico-muted-border-color); padding: 0.2rem 0 0.8rem 1rem; list-style: none; }
 
-#toasts { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 50; max-width: 22rem; }
+#toasts { position: fixed; left: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 50; max-width: 22rem; }
 /* The development test wallet's box (dev-wallet.js) sits in the bottom-left corner and sets its height. */
 body.has-dev-wallet { padding-bottom: calc(var(--dev-wallet-height, 2.5rem) + 1rem); }
 body.has-dev-wallet #toasts { bottom: calc(var(--dev-wallet-height, 2.5rem) + 1rem); }
@@ -133,6 +133,8 @@ dialog footer.actions button { width: auto; margin: 0; }
 .toast.ok { background: var(--ok); }
 .toast.warn { background: var(--warn); }
 .toast.error { background: var(--bad); }
-.toast a { color: #fff; text-decoration: underline; white-space: nowrap; }
+/* The transaction link: an <a>, or a plain .mono span when the chain has no block explorer. */
+.toast a, .toast .mono { color: #fff; white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+.toast a { text-decoration: underline; }
 
 dialog article { max-width: 36rem; }

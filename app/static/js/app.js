@@ -5,6 +5,7 @@ const App = (() => {
   const state = {
     config: null, me: null, web3: null, account: null, contracts: {}, abis: {}, errorSelectors: {},
     signingIn: false, switching: false, busy: 0, reloadPending: false, lastRow: null, refresh: null, paying: false,
+    lastMinedAt: 0, lastMinedBlock: 0, activeButton: null,
   };
   // Invoices fall due at 23:59:59 Singapore time, so every date and time shows in that zone.
   const TIME_ZONE = 'Asia/Singapore';
@@ -244,22 +245,38 @@ const App = (() => {
   }
 
   // Opens MetaMask's account picker. Without it, MetaMask only returns the account already connected to this
-  // site, so a user could never sign in as a different account. Returns the chosen address if exactly one.
+  // site, so a user could never sign in as a different account. The site connects exactly one account: with
+  // several, MetaMask could switch the account under a signed-in session. MetaMask's picker allows several,
+  // so the site disconnects them and asks again. Returns the chosen address, or null for a wallet without
+  // the picker (connect() then falls back to eth_requestAccounts).
   async function pickAccount() {
-    try {
-      const permissions = await provider().request({
-        method: 'wallet_requestPermissions',
-        params: [{ eth_accounts: {} }],
-      });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      let permissions;
+      try {
+        permissions = await provider().request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+      } catch (err) {
+        if (err && err.code === -32601) return null;
+        throw err;
+      }
       const accounts = (permissions || [])
         .filter((p) => p.parentCapability === 'eth_accounts')
         .flatMap((p) => p.caveats || [])
         .filter((c) => c.type === 'restrictReturnedAccounts')
         .flatMap((c) => c.value || []);
-      return accounts.length === 1 ? accounts[0].toLowerCase() : null;
+      if (accounts.length <= 1) return accounts.length ? accounts[0].toLowerCase() : null;
+      await disconnectAccounts();
+      toast(`You selected ${accounts.length} accounts. Select only the one account you want to sign in with.`, 'warn');
+    }
+    throw new Error('Select exactly one account in MetaMask, then sign in again.');
+  }
+
+  // Removes this site's account connection in the wallet. A wallet without the method keeps it; the session
+  // still uses one account.
+  async function disconnectAccounts() {
+    try {
+      await provider().request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] });
     } catch (err) {
-      if (err && err.code === -32601) return null; // a wallet without the picker: fall back to eth_requestAccounts
-      throw err;
+      // nothing to do
     }
   }
 
@@ -290,6 +307,8 @@ const App = (() => {
     }
     await api('/auth/logout', { method: 'POST', body: {} });
     state.me = null;
+    // Disconnect the wallet too, so the next sign-in starts from the account picker with nothing selected.
+    if (hasWallet()) await disconnectAccounts();
     window.location.reload();
   }
 
@@ -436,13 +455,46 @@ const App = (() => {
   // itself (estimate + 20%), because a wallet or node that does not estimate falls back to a small default.
   // `messages`: see explain(). `promptText`: replaces the message that shows while the wallet asks for
   // confirmation. It shows only once the simulation passes.
+  // Simulates a transaction and estimates its gas. The wallet's RPC balances requests across nodes that can lag
+  // one another, so right after this page's last transaction a simulation may run on a node that has not seen
+  // it yet (for example, a funding right after its approval would see no allowance). When a simulation fails in
+  // that window, the call runs again at the block of that last transaction: a revert there is a real failure
+  // and shows at once; an unknown block or a pass there means the first node lagged, so it is retried.
+  async function simulate(method, from) {
+    const deadline = state.lastMinedAt + 45000;
+    let waiting = null;
+    try {
+      for (let retries = 0; ; retries += 1) {
+        try {
+          await method.call({ from });
+          return (BigInt(await method.estimateGas({ from })) * 12n) / 10n;
+        } catch (err) {
+          if (Date.now() > deadline || retries >= 6 || await failsAtLastBlock(method, from)) throw err;
+          if (!waiting) waiting = toast('Waiting for the network to include your last transaction...', '', null, 0);
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+      }
+    } finally {
+      if (waiting) waiting.remove();
+    }
+  }
+
+  // True when the call reverts on a state that includes this page's last transaction.
+  async function failsAtLastBlock(method, from) {
+    try {
+      await method.call({ from }, state.lastMinedBlock);
+      return false; // it passes there: the node that failed it had not seen that block
+    } catch (err) {
+      return Boolean(revertInfo(err)) || /revert/i.test(String(err && err.message));
+    }
+  }
+
   async function send(label, method, messages = {}, promptText = null) {
     return holdReloads(async () => {
       const from = await wallet(); // re-checked on every send: refuses if the wallet or the session changed
       let gas;
       try {
-        await method.call({ from });
-        gas = (BigInt(await method.estimateGas({ from })) * 12n) / 10n;
+        gas = await simulate(method, from);
       } catch (err) {
         throw await simulationError(err, messages);
       }
@@ -456,6 +508,8 @@ const App = (() => {
         prompt.remove();
       }
       clock = null; // the next chainNow() reads the new block
+      state.lastMinedAt = Date.now();
+      state.lastMinedBlock = Number(receipt.blockNumber);
       // The success message stays up while the server indexes the transaction, then a few seconds more.
       const done = toast(`${label}: confirmed in block ${receipt.blockNumber}.`, 'ok', receipt.transactionHash, 0);
       await reportTx(receipt.transactionHash);
@@ -514,14 +568,40 @@ const App = (() => {
           const info = revertInfo(err);
           if (!info || info.name !== 'ERC20InsufficientAllowance') throw await simulationError(err);
         }
-        if (!(await confirmAction(review, label))) return null;
+        // ERC-20 needs two transactions when the allowance is short: an approval, then the payment. Say so in
+        // the review, and show the step on the button and in the wallet prompt.
         const allowance = BigInt(await token.methods.allowance(from, market.options.address).call());
-        if (allowance < amount) await send('Approve tSGD', token.methods.approve(market.options.address, amount.toString()));
-        return send(label, method);
+        const twoSteps = allowance < amount;
+        const steps = twoSteps
+          ? ` Your wallet asks twice: step 1 approves ${exactMoney(amount)} for the market, step 2 is "${label}".`
+          : '';
+        if (!(await confirmAction(review + steps, label))) return null;
+        if (!twoSteps) return send(label, method);
+        const restore = buttonText(`Step 1 of 2: approve...`);
+        try {
+          await send('Step 1 of 2: approve tSGD', token.methods.approve(market.options.address, amount.toString()), {},
+            'Step 1 of 2: approve the tSGD amount in your wallet.');
+          buttonText(`Step 2 of 2: ${label.toLowerCase()}...`);
+          return await send(`Step 2 of 2: ${label}`, method, {}, `Step 2 of 2: confirm "${label}" in your wallet.`);
+        } finally {
+          restore();
+        }
       });
     } finally {
       state.paying = false;
     }
+  }
+
+  // Shows progress on the button of the running action. Returns a function that restores the old text.
+  function buttonText(text) {
+    const button = state.activeButton;
+    if (!button) return () => {};
+    if (!('stepOriginal' in button.dataset)) button.dataset.stepOriginal = button.textContent;
+    button.textContent = text;
+    return () => {
+      if ('stepOriginal' in button.dataset) button.textContent = button.dataset.stepOriginal;
+      delete button.dataset.stepOriginal;
+    };
   }
 
   // ---------------------------------------------------------------- formatting
@@ -784,6 +864,8 @@ const App = (() => {
     buttons.forEach((b) => { b.disabled = true; });
     if (key) holdRow(key, row ? button.dataset.kind : null);
     if (errorEl) errorEl.textContent = '';
+    const outerButton = state.activeButton;
+    state.activeButton = button; // buttonText() shows the steps of a payment on it
     try {
       return await holdReloads(fn);
     } catch (err) {
@@ -793,6 +875,7 @@ const App = (() => {
       if (err.stale && state.refresh) await state.refresh().catch(() => {});
       return undefined;
     } finally {
+      state.activeButton = outerButton;
       if (button) button.removeAttribute('aria-busy');
       buttons.forEach((b) => { b.disabled = false; });
       if (key) releaseRow(key);
