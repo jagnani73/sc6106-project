@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<hgroup>
+  <h1>Company onboarding</h1>
+  <p>Every participant is a verified company. The verifier checks your UEN, then links it to your wallet on-chain.
+    One UEN maps to one wallet.</p>
+</hgroup>
+<div id="onboard"></div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/onboard.js') }}"></script>
+{% endblock %}

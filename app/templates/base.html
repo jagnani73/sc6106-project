@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ title }} · InvoiceChain</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css"
+          integrity="sha384-L1dWfspMTHU/ApYnFiMz2QID/PlP1xCW9visvBdbEkOLkSSWsP6ZJWhPw6apiXxU" crossorigin="anonymous" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  </head>
+  <body>
+    <header class="container site-header">
+      <nav>
+        <ul>
+          <li><a href="/" class="brand"><strong>InvoiceChain</strong></a></li>
+        </ul>
+        <ul class="nav-links">
+          <li><a href="/supplier" {% if request.path == '/supplier' %}aria-current="page"{% endif %}>Supplier</a></li>
+          <li><a href="/buyer" {% if request.path == '/buyer' %}aria-current="page"{% endif %}>Buyer</a></li>
+          <li><a href="/financier" {% if request.path == '/financier' %}aria-current="page"{% endif %}>Financier</a></li>
+          <li class="admin-only" hidden><a href="/admin" {% if request.path == '/admin' %}aria-current="page"{% endif %}>Verifier</a></li>
+        </ul>
+        <ul>
+          <li id="wallet-area"><button id="connect-btn" class="outline">Connect wallet</button></li>
+        </ul>
+      </nav>
+      <div id="network-banner" class="banner" hidden></div>
+    </header>
+
+    <main class="container">
+      {% block content %}{% endblock %}
+    </main>
+
+    <div id="toasts" aria-live="polite"></div>
+
+    <footer class="container site-footer">
+      <small>
+        SC6106 group project · Yashvardhan Jagnani (G2608248H) · Runs on the Sepolia test network.
+        tSGD is a test token with no value.
+      </small>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/web3@4.16.0/dist/web3.min.js"
+            integrity="sha384-Ptk2PWqkZWMoP7ivsQOoijqfM5hQC4AgIEmQ+WUgk2OY5eNAmVLXunFrfpnZhmkb" crossorigin="anonymous"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    {% block scripts %}{% endblock %}
+  </body>
+</html>

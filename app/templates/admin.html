@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<hgroup>
+  <h1>Verifier</h1>
+  <p>Verify companies on-chain, and operate the market.</p>
+</hgroup>
+<div id="admin">
+  <h2>Deployment checks</h2>
+  <div id="checks" aria-busy="true"></div>
+
+  <h2>Pending applications</h2>
+  <div class="overflow-auto">
+    <table class="data">
+      <thead><tr><th>Company</th><th>UEN</th><th>Email</th><th>Wallet</th><th>Applied</th><th>Actions</th></tr></thead>
+      <tbody id="pending-rows"><tr><td colspan="6" aria-busy="true"></td></tr></tbody>
+    </table>
+  </div>
+
+  <h2>Companies</h2>
+  <div class="overflow-auto">
+    <table class="data">
+      <thead><tr><th>Company</th><th>UEN</th><th>Wallet</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="company-rows"><tr><td colspan="5" aria-busy="true"></td></tr></tbody>
+    </table>
+  </div>
+
+  <h2>Market settings</h2>
+  <div id="settings" aria-busy="true"></div>
+
+  <h2>All invoices</h2>
+  <div class="overflow-auto">
+    <table class="data">
+      <thead><tr><th>Token</th><th>Supplier</th><th>Buyer</th><th class="num">Face value</th><th>Due</th><th>Status</th></tr></thead>
+      <tbody id="invoice-rows"><tr><td colspan="6" aria-busy="true"></td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<dialog id="reject-dialog">
+  <article>
+    <header><h3>Reject application</h3></header>
+    <form id="reject-form">
+      <label>Reason shown to the applicant <textarea name="note" maxlength="500" rows="3" required></textarea></label>
+      <footer class="actions">
+        <button type="button" class="secondary" id="reject-cancel">Close</button>
+        <button type="submit">Reject</button>
+      </footer>
+    </form>
+  </article>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}

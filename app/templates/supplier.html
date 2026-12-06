@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<hgroup>
+  <h1>Supplier</h1>
+  <p>Register an invoice, wait for the buyer to confirm it, then list it for financing.</p>
+</hgroup>
+<div id="supplier">
+  <details open>
+    <summary role="button" class="secondary outline">New invoice</summary>
+    <form id="new-invoice">
+      <div class="grid">
+        <label>Buyer <select name="buyer" id="buyer-select" required></select></label>
+        <label>Invoice number <input name="invoiceNumber" required maxlength="64" placeholder="INV-2026-0042"></label>
+      </div>
+      <div class="grid">
+        <label>Face value (tSGD) <input name="faceValue" type="number" min="0.01" step="0.01" required></label>
+        <label>Issue date <input name="issueDate" type="date" required></label>
+        <label>Due date <input name="dueDate" type="date" required></label>
+      </div>
+      <label>Description <textarea name="description" maxlength="1000" rows="2" placeholder="Goods or services delivered"></textarea></label>
+      <label>Invoice document (PDF, PNG or JPEG, 2 MB at most) <input name="document" type="file" accept="application/pdf,image/png,image/jpeg" required></label>
+      <small class="muted">The document and invoice number stay off-chain. Only their hashes are recorded on Sepolia.</small>
+      <button type="submit">Save and register on-chain</button>
+    </form>
+  </details>
+
+  <h2>My invoices</h2>
+  <div class="overflow-auto">
+    <table class="data">
+      <thead><tr><th>Token</th><th>Number</th><th>Buyer</th><th class="num">Face value</th><th>Due</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="7" aria-busy="true"></td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<dialog id="list-dialog">
+  <article>
+    <header><h3>List invoice for financing</h3></header>
+    <form id="list-form">
+      <p id="list-summary"></p>
+      <label>Ask price (tSGD) <input name="ask" type="number" min="0.01" step="0.01" required></label>
+      <p id="list-preview" class="muted"></p>
+      <footer class="actions">
+        <button type="button" class="secondary" id="list-cancel">Close</button>
+        <button type="submit">List on the market</button>
+      </footer>
+    </form>
+  </article>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/supplier.js') }}"></script>
+{% endblock %}

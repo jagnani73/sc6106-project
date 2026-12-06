@@ -1,0 +1,100 @@
+/* global App, Web3 */
+App.start(async () => {
+  const root = document.getElementById('invoice');
+  const e = App.escape;
+  let inv;
+  try {
+    inv = await App.api(`/invoices/${root.dataset.id}`);
+  } catch (err) {
+    root.innerHTML = `<article>${e(err.message)} You may need to sign in as a party to this invoice.</article>`;
+    root.removeAttribute('aria-busy');
+    return;
+  }
+
+  const amount = (wei) => App.money(App.fromWei(wei));
+  const when = (ts) => App.dateTime(new Date(Number(ts) * 1000).toISOString());
+  const describe = (ev) => {
+    const a = ev.args;
+    switch (ev.name) {
+      case 'InvoiceCreated': return `Registered for ${amount(a.faceValue)}, due ${when(a.dueDate)}.`;
+      case 'InvoiceStatusChanged': return `Status changed to <strong>${e(['none', 'pending', 'confirmed', 'rejected', 'cancelled', 'listed', 'funded', 'repaid', 'defaulted'][a.to])}</strong>.`;
+      case 'Transfer': return a.from === '0x0000000000000000000000000000000000000000'
+        ? `Token minted to ${App.addressLink(a.to)}.` : `Token moved from ${App.addressLink(a.from)} to ${App.addressLink(a.to)}.`;
+      case 'InvoiceListed': return `Listed at an ask price of ${amount(a.askPrice)}.`;
+      case 'InvoiceDelisted': return 'Withdrawn from the market.';
+      case 'InvoiceFunded': return `Funded by ${App.addressLink(a.financier)} for ${amount(a.price)} (platform fee ${amount(a.fee)}).`;
+      case 'InvoiceRepaid': return `Repaid ${amount(a.amount)} to ${App.addressLink(a.holder)}${a.late ? ' after the due date' : ''}.`;
+      case 'InvoiceDefaulted': return `Declared in default by ${App.addressLink(a.holder)}.`;
+      default: return e(ev.name);
+    }
+  };
+
+  const row = (label, value) => `<tr><th scope="row">${label}</th><td>${value}</td></tr>`;
+  root.innerHTML = `
+    <hgroup>
+      <h1>Invoice ${inv.tokenId ? `#${inv.tokenId}` : '(draft)'} ${App.badge(inv.status)}</h1>
+      <p>${e(inv.invoiceNumber || 'Registered outside the app')}${inv.description ? ` · ${e(inv.description)}` : ''}</p>
+    </hgroup>
+    <div class="grid">
+      <article>
+        <header><strong>Terms</strong></header>
+        <table class="data"><tbody>
+          ${row('Supplier', App.party(inv.supplier))}
+          ${row('Buyer (debtor)', App.party(inv.buyer))}
+          ${row('Financier', App.party(inv.financier))}
+          ${row('Face value', App.money(inv.faceValue))}
+          ${row('Ask price', App.money(inv.askPrice))}
+          ${row('Discount', App.pct(inv.discountPct))}
+          ${row('Yield (APR)', App.pct(inv.yieldApr))}
+          ${row('Issue date', App.date(inv.issueDate))}
+          ${row('Due', App.dateTime(inv.dueAt))}
+        </tbody></table>
+      </article>
+      <article>
+        <header><strong>On-chain evidence</strong></header>
+        <table class="data"><tbody>
+          ${row('Token id', inv.tokenId ?? '–')}
+          ${row('Registered', inv.registeredTx ? `${App.dateTime(inv.registeredAt)} · ${App.txLink(inv.registeredTx)}` : 'Not yet')}
+          ${row('Document hash', `<span class="mono">${e(inv.docHash)}</span>`)}
+          ${row('Invoice number hash', `<span class="mono">${e(inv.invoiceNumberHash || '–')}</span>`)}
+        </tbody></table>
+        <div class="actions">
+          ${inv.hasDocument ? `<a role="button" class="secondary outline" href="/api/invoices/${inv.id}/document" target="_blank" rel="noopener">Open document</a>
+          <button id="verify-doc" class="secondary">Verify document against the chain</button>` : ''}
+        </div>
+        <p id="verify-result"></p>
+      </article>
+    </div>
+    <h2>Timeline</h2>
+    ${inv.events.length ? `<ul class="timeline">${inv.events.map((ev) => `<li>
+        <strong>${App.dateTime(ev.blockTime)}</strong> · ${describe(ev)}
+        <br><small class="muted">${e(ev.contract)} · block ${ev.blockNumber} · ${App.txLink(ev.txHash)}</small></li>`).join('')}</ul>`
+    : '<p class="empty">No on-chain events yet.</p>'}`;
+  root.removeAttribute('aria-busy');
+
+  const verifyBtn = document.getElementById('verify-doc');
+  if (!verifyBtn) return;
+  verifyBtn.onclick = () => App.action(verifyBtn, async () => {
+    const bytes = new Uint8Array(await (await fetch(`/api/invoices/${inv.id}/document`)).arrayBuffer());
+    const localHash = new Web3().utils.keccak256(bytes).toLowerCase();
+    let chainHash = null;
+    let source = '';
+    if (inv.tokenId && App.state.config.configured && window.ethereum) {
+      await App.connect();
+      chainHash = (await App.state.contracts.registry.methods.getInvoice(inv.tokenId).call()).docHash.toLowerCase();
+      source = 'read live from the registry contract';
+    } else {
+      const created = inv.events.find((ev) => ev.name === 'InvoiceCreated');
+      chainHash = created ? created.args.docHash.toLowerCase() : null;
+      source = 'from the InvoiceCreated event';
+    }
+    const out = document.getElementById('verify-result');
+    if (!chainHash) {
+      out.textContent = 'This invoice is not on-chain yet.';
+    } else if (chainHash === localHash) {
+      out.innerHTML = `<span class="badge verified">match</span> The document hashes to ${e(localHash)}, the same value ${source}.`;
+    } else {
+      out.innerHTML = `<span class="badge rejected">mismatch</span> The document hashes to ${e(localHash)}, but the chain holds ${e(chainHash)}.`;
+    }
+  });
+});

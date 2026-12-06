@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<section>
+  <hgroup>
+    <h1>Invoice financing that cannot be double-pledged</h1>
+    <p>Suppliers turn buyer-confirmed invoices into cash today. Financiers buy them at a discount and are repaid
+      at maturity. A shared ledger ensures that one invoice backs one financing, at most.</p>
+  </hgroup>
+  <div class="actions">
+    <a href="/onboard" role="button">Onboard your company</a>
+    <a href="/financier" role="button" class="secondary outline">Browse the marketplace</a>
+  </div>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li><strong>Verify.</strong> The platform verifier links each company's wallet to its Singapore UEN on-chain.</li>
+    <li><strong>Register.</strong> The supplier uploads the invoice. Only hashes of the invoice number and the
+      document go on-chain. The registry rejects any invoice number or document that already backs a live invoice.</li>
+    <li><strong>Confirm.</strong> The buyer confirms the debt from its own wallet. Nobody can finance an invoice
+      that the buyer has not confirmed.</li>
+    <li><strong>Finance.</strong> The supplier lists the invoice at a discount. A verified financier pays the ask
+      price in tSGD and receives the invoice token.</li>
+    <li><strong>Repay.</strong> At maturity the buyer pays the face value. The market sends it to the token holder.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Platform figures</h2>
+  <p class="muted">Live figures from the indexed on-chain events.</p>
+  <div id="stats" class="grid-stats" aria-busy="true"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/home.js') }}"></script>
+{% endblock %}

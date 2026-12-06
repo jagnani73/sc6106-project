@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<hgroup>
+  <h1>Financier</h1>
+  <p>Buy buyer-confirmed invoices at a discount. At maturity the buyer repays the face value to you.</p>
+</hgroup>
+<div id="financier">
+  <h2>Marketplace</h2>
+  <div class="overflow-auto">
+    <table class="data">
+      <thead><tr><th>Token</th><th>Supplier</th><th>Buyer (debtor)</th><th class="num">Face value</th><th class="num">Ask price</th>
+        <th class="num">Discount</th><th class="num">Yield (APR)</th><th>Due</th><th>Actions</th></tr></thead>
+      <tbody id="market-rows"><tr><td colspan="9" aria-busy="true"></td></tr></tbody>
+    </table>
+  </div>
+
+  <h2>Portfolio</h2>
+  <div class="grid-stats" id="summary"></div>
+  <div class="overflow-auto">
+    <table class="data">
+      <thead><tr><th>Token</th><th>Buyer (debtor)</th><th class="num">Paid</th><th class="num">Receivable</th><th>Due</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="portfolio-rows"><tr><td colspan="7" aria-busy="true"></td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/financier.js') }}"></script>
+{% endblock %}

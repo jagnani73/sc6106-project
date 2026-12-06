@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<div id="invoice" data-id="{{ invoice_id }}" aria-busy="true"></div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/invoice.js') }}"></script>
+{% endblock %}

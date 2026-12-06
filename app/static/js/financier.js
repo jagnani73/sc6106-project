@@ -1,0 +1,100 @@
+/* global App */
+App.start(async () => {
+  if (!App.requireVerified(document.getElementById('financier'))) return;
+  const { me } = App.state;
+  let market = [];
+  let portfolio = [];
+  let gracePeriod = 0;
+
+  if (App.state.config.configured) {
+    try {
+      await App.connect();
+      gracePeriod = Number(await App.state.contracts.market.methods.gracePeriod().call());
+    } catch (err) {
+      App.toast(err.message, 'error');
+    }
+  }
+
+  async function fund(inv, button) {
+    await App.action(button, async () => {
+      await App.connect();
+      const price = App.toWei(inv.askPrice);
+      await App.ensureAllowance(price);
+      await App.send('Fund invoice', App.state.contracts.market.methods.fundInvoice(inv.tokenId, price));
+      await App.refreshBalance();
+      await load();
+    });
+  }
+
+  async function markDefault(inv, button) {
+    await App.action(button, async () => {
+      await App.connect();
+      await App.send('Mark default', App.state.contracts.market.methods.markDefault(inv.tokenId));
+      await load();
+    });
+  }
+
+  function renderMarket() {
+    const rows = document.getElementById('market-rows');
+    if (!market.length) {
+      rows.innerHTML = '<tr><td colspan="9" class="empty">No invoices are listed right now.</td></tr>';
+      return;
+    }
+    rows.innerHTML = market.map((inv, i) => {
+      const own = [inv.supplier.wallet, inv.buyer.wallet].includes(me.wallet);
+      return `<tr>
+        <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>
+        <td>${App.party(inv.supplier)}</td>
+        <td>${App.party(inv.buyer)}</td>
+        <td class="num">${App.money(inv.faceValue)}</td>
+        <td class="num">${App.money(inv.askPrice)}</td>
+        <td class="num">${App.pct(inv.discountPct)}</td>
+        <td class="num">${App.pct(inv.yieldApr)}</td>
+        <td>${App.date(inv.dueAt)}</td>
+        <td><div class="actions">
+          <a role="button" class="secondary outline" href="/invoices/${inv.id}">Review</a>
+          ${own ? '<small class="muted">your invoice</small>' : `<button data-i="${i}">Fund</button>`}
+        </div></td></tr>`;
+    }).join('');
+    rows.querySelectorAll('button[data-i]').forEach((b) => { b.onclick = () => fund(market[Number(b.dataset.i)], b); });
+  }
+
+  function renderPortfolio() {
+    const active = portfolio.filter((i) => i.status === 'funded');
+    const paid = portfolio.reduce((s, i) => s + Number(i.askPrice), 0);
+    const receivable = active.reduce((s, i) => s + Number(i.faceValue), 0);
+    const repaid = portfolio.filter((i) => i.status === 'repaid');
+    const profit = repaid.reduce((s, i) => s + Number(i.faceValue) - Number(i.askPrice), 0);
+    document.getElementById('summary').innerHTML = `
+      <div class="stat"><span class="value">${App.money(paid)}</span><span class="label">Total deployed</span></div>
+      <div class="stat"><span class="value">${App.money(receivable)}</span><span class="label">Receivable from active invoices</span></div>
+      <div class="stat"><span class="value">${App.money(profit)}</span><span class="label">Realised discount income</span></div>`;
+
+    const rows = document.getElementById('portfolio-rows');
+    if (!portfolio.length) {
+      rows.innerHTML = '<tr><td colspan="7" class="empty">You have not funded any invoice yet.</td></tr>';
+      return;
+    }
+    const now = Date.now() / 1000;
+    rows.innerHTML = portfolio.map((inv, i) => {
+      const defaultable = inv.status === 'funded' && now > Date.parse(inv.dueAt) / 1000 + gracePeriod;
+      return `<tr>
+        <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>
+        <td>${App.party(inv.buyer)}</td>
+        <td class="num">${App.money(inv.askPrice)}</td>
+        <td class="num">${App.money(inv.faceValue)}</td>
+        <td>${App.date(inv.dueAt)}</td>
+        <td>${App.badge(inv.status)}${inv.repaidLate ? ' <small class="muted">late</small>' : ''}</td>
+        <td><div class="actions">${defaultable ? `<button class="secondary" data-i="${i}">Mark default</button>` : ''}</div></td></tr>`;
+    }).join('');
+    rows.querySelectorAll('button[data-i]').forEach((b) => { b.onclick = () => markDefault(portfolio[Number(b.dataset.i)], b); });
+  }
+
+  async function load() {
+    [market, portfolio] = await Promise.all([App.api('/invoices?view=market'), App.api('/invoices?view=financier')]);
+    renderMarket();
+    renderPortfolio();
+  }
+
+  await load();
+});

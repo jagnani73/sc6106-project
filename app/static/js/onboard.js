@@ -1,0 +1,55 @@
+/* global App */
+App.start(async () => {
+  const root = document.getElementById('onboard');
+  const { me } = App.state;
+  const e = App.escape;
+
+  if (!me) {
+    root.innerHTML = `<article><h3>Step 1: connect your wallet</h3>
+      <p>Use MetaMask on the Sepolia test network. You will sign a message to prove you own the wallet.
+      Signing costs no gas.</p><button id="go">Connect and sign in</button></article>`;
+    document.getElementById('go').onclick = (ev) => App.action(ev.target, async () => {
+      await App.signIn();
+      window.location.reload();
+    });
+    return;
+  }
+
+  const c = me.company;
+  if (c && c.status === 'verified') {
+    root.innerHTML = `<article><h3>${e(c.name)} is verified</h3>
+      <p>UEN ${e(c.uen || '–')} is linked to ${App.short(c.wallet)}${c.verifyTx ? ` in transaction ${App.txLink(c.verifyTx)}` : ''}.</p>
+      <div class="actions"><a role="button" href="/supplier">Supplier</a><a role="button" href="/buyer">Buyer</a>
+      <a role="button" href="/financier">Financier</a></div></article>`;
+    return;
+  }
+  if (c && c.status === 'suspended') {
+    root.innerHTML = `<article><h3>${e(c.name)} is suspended</h3><p>Contact the platform verifier.</p></article>`;
+    return;
+  }
+
+  const statusNote = !c ? ''
+    : c.status === 'pending'
+      ? `<p>Status: ${App.badge('pending')}. The verifier will review your application. You can still correct it below.</p>`
+      : `<p>Status: ${App.badge('rejected')}. Reason: ${e(c.reviewNote)}. Correct the details and apply again.</p>`;
+
+  root.innerHTML = `<article>
+    <h3>Step 2: apply for verification</h3>
+    ${statusNote}
+    <form id="apply">
+      <label>Registered company name <input name="name" required maxlength="200" value="${e(c?.name || '')}"></label>
+      <label>UEN <input name="uen" required pattern="[0-9A-Za-z]{9,10}" placeholder="201912345A" value="${e(c?.uen || '')}"></label>
+      <label>Contact email <input name="email" type="email" required value="${e(c?.email || '')}"></label>
+      <button type="submit">${c ? 'Update application' : 'Submit application'}</button>
+    </form></article>`;
+
+  document.getElementById('apply').onsubmit = (ev) => {
+    ev.preventDefault();
+    const form = new FormData(ev.target);
+    App.action(ev.submitter, async () => {
+      await App.api('/companies', { method: 'POST', body: Object.fromEntries(form) });
+      App.toast('Application submitted.', 'ok');
+      setTimeout(() => window.location.reload(), 800);
+    });
+  };
+});

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<hgroup>
+  <h1>Buyer</h1>
+  <p>Confirm the invoices your suppliers issued to you, and repay financed invoices at maturity.</p>
+</hgroup>
+<div id="buyer">
+  <div class="grid-stats" id="summary"></div>
+  <h2>Invoices billed to you</h2>
+  <div class="overflow-auto">
+    <table class="data">
+      <thead><tr><th>Token</th><th>Number</th><th>Supplier</th><th class="num">Face value</th><th>Due</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="7" aria-busy="true"></td></tr></tbody>
+    </table>
+  </div>
+  <p class="muted"><small>Confirming an invoice records on-chain that you owe its face value at the due date.
+    Check the document first. Repayment goes to whoever holds the invoice token, usually the financier.</small></p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/buyer.js') }}"></script>
+{% endblock %}
