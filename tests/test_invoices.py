@@ -372,6 +372,31 @@ def test_suspended_company_keeps_its_views_but_not_the_market(parties, chain):
     assert buyer.get("/api/invoices?view=market").status_code == 403
 
 
+def test_saving_again_replaces_the_failed_draft(parties):
+    """A registration that reverted leaves a draft; saving the same invoice again must not add a second one."""
+    first = draft(parties).get_json()["invoice"]["id"]
+    second = draft(parties).get_json()["invoice"]["id"]
+    rows = parties["supplier"]["client"].get("/api/invoices?view=supplier").get_json()
+    assert [r["id"] for r in rows] == [second]
+    assert first != second
+
+
+def test_orphan_draft_can_be_deleted_once_another_row_holds_the_token(app, parties, chain):
+    created = draft(parties).get_json()
+    register_on_chain(parties, chain, created)  # token 1 is linked to this draft's row
+    chain.keys[bytes.fromhex(created["invoice"]["invoiceKey"][2:])] = 1
+    with app.app_context():  # an orphan left by an older version: same key, never linked
+        from app.extensions import db
+        from app.models import Invoice
+        orphan = Invoice(supplier_wallet=parties["supplier"]["wallet"], buyer_wallet=parties["buyer"]["wallet"],
+                         invoice_key=created["invoice"]["invoiceKey"], doc_hash="0x" + "77" * 32,
+                         face_value=1, due_at=datetime.now(timezone.utc), status="draft")
+        db.session.add(orphan)
+        db.session.commit()
+        orphan_id = orphan.id
+    assert parties["supplier"]["client"].delete(f"/api/invoices/{orphan_id}").status_code == 200
+
+
 def test_delete_refuses_a_draft_that_is_already_on_chain(parties, chain):
     created = draft(parties).get_json()
     chain.keys[bytes.fromhex(created["invoice"]["invoiceKey"][2:])] = 5  # registered, not indexed yet

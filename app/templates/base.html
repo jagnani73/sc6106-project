@@ -33,11 +33,20 @@
 
     <div id="toasts" aria-live="polite"></div>
 
+    <dialog id="confirm-dialog">
+      <article>
+        <p id="confirm-message"></p>
+        <footer class="actions">
+          <button type="button" class="secondary" id="confirm-cancel">Go back</button>
+          <button type="button" id="confirm-ok">Confirm</button>
+        </footer>
+      </article>
+    </dialog>
+
     <footer class="container site-footer">
       <small>
         SC6106 group project · Yashvardhan Jagnani (G2608248H), Maxine Koh (G2604856A), Li Yunwei (G2607134L) ·
-        Runs on the Sepolia test network.
-        tSGD is a test token with no value.
+        Runs on {{ network_name }}. tSGD is a test token with no value.
       </small>
     </footer>
 

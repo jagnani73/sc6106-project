@@ -23,6 +23,12 @@ App.start(async () => {
       if (kind === 'confirm') {
         await App.send('Confirm invoice', registry.methods.confirmInvoice(inv.tokenId));
       } else if (kind === 'reject') {
+        const ok = await App.confirmAction(
+          `Reject invoice ${inv.invoiceNumber || `#${inv.tokenId}`} from ${inv.supplier.name || 'this supplier'}? `
+          + 'It cannot be financed, and the supplier must register a corrected invoice. Tell the supplier why.',
+          'Reject invoice',
+        );
+        if (!ok) return;
         await App.send('Reject invoice', registry.methods.rejectInvoice(inv.tokenId));
       } else if (kind === 'repay') {
         const amount = App.toWei(inv.faceValue);
@@ -36,12 +42,13 @@ App.start(async () => {
 
   async function load() {
     invoices = await App.api('/invoices?view=buyer');
-    const outstanding = invoices.filter((i) => ['pending', 'confirmed', 'listed', 'funded', 'defaulted'].includes(i.status));
-    const owed = outstanding.reduce((sum, i) => sum + Number(i.faceValue), 0);
-    const toConfirm = invoices.filter((i) => i.status === 'pending').length;
+    // Payables are debts the buyer has confirmed. Pending invoices are claims it has not accepted yet.
+    const sum = (list) => list.reduce((total, i) => total + Number(i.faceValue), 0);
+    const owed = invoices.filter((i) => ['confirmed', 'listed', 'funded', 'defaulted'].includes(i.status));
+    const pending = invoices.filter((i) => i.status === 'pending');
     document.getElementById('summary').innerHTML = `
-      <div class="stat"><span class="value">${App.money(owed)}</span><span class="label">Outstanding payables</span></div>
-      <div class="stat"><span class="value">${toConfirm}</span><span class="label">Waiting for your confirmation</span></div>`;
+      <div class="stat"><span class="value">${App.money(sum(owed))}</span><span class="label">Confirmed payables</span></div>
+      <div class="stat"><span class="value">${pending.length}</span><span class="label">Waiting for your confirmation (${App.money(sum(pending))})</span></div>`;
 
     const rows = document.getElementById('rows');
     if (!invoices.length) {
@@ -61,7 +68,11 @@ App.start(async () => {
           return `<button class="${style}" data-i="${i}" data-kind="${kind}">${text}</button>`;
         }).join('')
         + (unverifiable ? '<small class="muted">No document is stored. Check this debt with the supplier first.</small>' : '');
-      const payTo = inv.financier ? `<small class="muted">pays ${e(inv.financier.name || App.short(inv.financier.wallet))}</small>` : '';
+      const due = ['funded', 'defaulted'].includes(inv.status);
+      const payee = inv.financier ? e(inv.financier.name || App.short(inv.financier.wallet)) : '';
+      const payTo = !inv.financier ? ''
+        : due ? `<small class="muted">pay to ${payee}</small>`
+          : inv.status === 'repaid' ? `<small class="muted">paid to ${payee}</small>` : '';
       return `<tr>
         <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>
         <td>${e(inv.invoiceNumber || '–')}</td>

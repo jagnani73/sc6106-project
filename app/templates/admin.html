@@ -24,6 +24,14 @@
     </table>
   </div>
 
+  <h2>Rejected applications</h2>
+  <div class="overflow-auto">
+    <table class="data">
+      <thead><tr><th>Company</th><th>UEN</th><th>Wallet</th><th>Reason</th></tr></thead>
+      <tbody id="rejected-rows"><tr><td colspan="4" aria-busy="true"></td></tr></tbody>
+    </table>
+  </div>
+
   <h2>Market settings</h2>
   <div id="settings" aria-busy="true"></div>
 
@@ -39,6 +47,7 @@
 <dialog id="reject-dialog">
   <article>
     <header><h3>Reject application</h3></header>
+    <p id="reject-company"></p>
     <form id="reject-form">
       <label>Reason shown to the applicant <textarea name="note" maxlength="500" rows="3" required></textarea></label>
       <footer class="actions">

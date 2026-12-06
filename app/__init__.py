@@ -39,6 +39,12 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.register_blueprint(views_bp)
     register_cli(app)
 
+    from .chain import network_name
+
+    @app.context_processor
+    def template_globals():
+        return {"network_name": network_name(app.config["CHAIN_ID"])}
+
     @app.after_request
     def security_headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")

@@ -91,7 +91,8 @@ App.start(async () => {
         <td><a href="/invoices/${inv.id}">#${inv.tokenId}</a></td>
         <td>${App.party(inv.buyer)}</td>
         <td class="num">${App.money(inv.askPrice)}</td>
-        <td class="num">${App.money(inv.faceValue)}</td>
+        <td class="num">${App.money(inv.faceValue)}<br><small class="muted">${
+          inv.status === 'repaid' ? 'received' : inv.status === 'defaulted' ? 'overdue' : 'due'}</small></td>
         <td>${App.date(inv.dueAt)}</td>
         <td>${App.badge(inv.status)}${inv.repaidLate ? ' <small class="muted">late</small>' : ''}</td>
         <td><div class="actions">${defaultable ? `<button class="secondary" data-i="${i}">Mark default</button>` : ''}</div></td></tr>`;

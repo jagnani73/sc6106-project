@@ -55,7 +55,7 @@ table.data td, table.data th { vertical-align: middle; }
 
 .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; }
 .stat { border: 1px solid var(--pico-muted-border-color); border-radius: var(--pico-border-radius); padding: 0.9rem 1rem; }
-.stat .value { font-size: 1.5rem; font-weight: 700; display: block; }
+.stat .value { font-size: 1.3rem; font-weight: 700; display: block; white-space: nowrap; }
 .stat .label { color: var(--muted); font-size: 0.85rem; }
 
 .steps { counter-reset: step; list-style: none; padding-left: 0; }
@@ -71,11 +71,15 @@ table.data td, table.data th { vertical-align: middle; }
 .timeline { list-style: none; padding-left: 0; }
 .timeline li { border-left: 3px solid var(--pico-muted-border-color); padding: 0.2rem 0 0.8rem 1rem; list-style: none; }
 
-#toasts { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 50; max-width: 26rem; }
+#toasts { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 50; max-width: 22rem; }
 .toast {
-  background: #101828; color: #fff; padding: 0.7rem 1rem; border-radius: 8px;
-  box-shadow: 0 6px 24px rgba(16, 24, 40, 0.25); font-size: 0.9rem;
+  background: #101828; color: #fff; padding: 0.6rem 0.9rem; border-radius: 8px; cursor: pointer;
+  box-shadow: 0 6px 24px rgba(16, 24, 40, 0.25); font-size: 0.85rem;
 }
+.toast.in-dialog { margin-top: 0.75rem; box-shadow: none; }
+.form-error { color: var(--bad); font-size: 0.9rem; min-height: 1.2em; margin: 0.25rem 0 0.75rem; }
+#list-preview { min-height: 3.2em; }
+.section-actions { margin-bottom: 1.5rem; }
 .toast.ok { background: var(--ok); }
 .toast.error { background: var(--bad); }
 .toast a { color: #fff; text-decoration: underline; }

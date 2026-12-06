@@ -1,13 +1,14 @@
 /* global App */
 App.start(async () => {
   const root = document.getElementById('onboard');
-  const { me } = App.state;
+  const { me, config } = App.state;
   const e = App.escape;
+  const sentence = (text) => e(String(text || '').trim().replace(/\.+$/, '')) + '.';
 
   if (!me) {
-    root.innerHTML = `<article><h3>Step 1: connect your wallet</h3>
-      <p>Use MetaMask on the Sepolia test network. You will sign a message to prove you own the wallet.
-      Signing costs no gas.</p><button id="go">Connect and sign in</button></article>`;
+    root.innerHTML = `<article><h3>Step 1 of 2: connect your wallet</h3>
+      <p>Use your wallet on ${e(config.networkName || 'the test network')}. You will sign a message to prove you own the
+      wallet. Signing costs no gas.</p><button id="go">Connect and sign in</button></article>`;
     document.getElementById('go').onclick = (ev) => App.action(ev.target, async () => {
       await App.signIn();
       window.location.reload();
@@ -28,21 +29,29 @@ App.start(async () => {
     root.innerHTML = `<article><h3>${e(c.name)} is suspended</h3><p>Contact the platform verifier.</p></article>`;
     return;
   }
+  if (!c && me.isAdmin) {
+    root.innerHTML = `<article><h3>You are signed in as the platform verifier</h3>
+      <p>The verifier does not need a company. <a href="/admin">Open the verifier page</a>.</p></article>`;
+    return;
+  }
 
   const statusNote = !c ? ''
     : c.status === 'pending'
       ? `<p>Status: ${App.badge('pending')}. The verifier will review your application. You can still correct it below.</p>`
-      : `<p>Status: ${App.badge('rejected')}. Reason: ${e(c.reviewNote)}. Correct the details and apply again.</p>`;
+      : `<p>Status: ${App.badge('rejected')}. Reason: ${sentence(c.reviewNote)} Correct the details and apply again.</p>`;
 
   root.innerHTML = `<article>
-    <h3>Step 2: apply for verification</h3>
+    <h3>Step 2 of 2: apply for verification</h3>
     ${statusNote}
     <form id="apply">
       <label>Registered company name <input name="name" required maxlength="200" value="${e(c?.name || '')}"></label>
-      <label>UEN <input name="uen" required pattern="[0-9A-Za-z]{9,10}" placeholder="201912345A" value="${e(c?.uen || '')}"></label>
+      <label>UEN <input name="uen" required pattern="[0-9A-Za-z]{9,10}" placeholder="e.g. 201912345A"
+        title="The Singapore Unique Entity Number: 9 or 10 letters and digits, for example 201912345A"
+        value="${e(c?.uen || '')}"></label>
       <label>Contact email <input name="email" type="email" required value="${e(c?.email || '')}"></label>
       <label><input type="checkbox" name="financier" ${c?.financier ? 'checked' : ''}>
         We fund invoices (bank or licensed financier). Only financiers can see listed invoices and fund them.</label>
+      <p class="form-error" id="apply-error" role="alert"></p>
       <button type="submit">${c ? 'Update application' : 'Submit application'}</button>
     </form></article>`;
 
@@ -54,6 +63,6 @@ App.start(async () => {
       await App.api('/companies', { method: 'POST', body });
       App.toast('Application submitted.', 'ok');
       setTimeout(() => window.location.reload(), 800);
-    });
+    }, document.getElementById('apply-error'));
   };
 });

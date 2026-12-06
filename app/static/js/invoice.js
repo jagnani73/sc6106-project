@@ -6,7 +6,10 @@ App.start(async () => {
   try {
     inv = await App.api(`/invoices/${root.dataset.id}`);
   } catch (err) {
-    root.innerHTML = `<article>${e(err.message)} You may need to sign in as a party to this invoice.</article>`;
+    root.innerHTML = App.state.me
+      ? `<article>${e(err.message)} Only the supplier, the buyer, the financier and the verifier can see this invoice.
+        Financier companies can also see it while it is listed.</article>`
+      : '<article>Connect your wallet and sign in to see this invoice.</article>';
     root.removeAttribute('aria-busy');
     return;
   }

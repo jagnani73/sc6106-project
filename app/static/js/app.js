@@ -111,7 +111,7 @@ const App = (() => {
     try {
       await provider().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: want }] });
     } catch (err) {
-      throw new Error(`Switch MetaMask to the Sepolia test network (chain id ${state.config.chainId}).`);
+      throw new Error(`Switch your wallet to ${state.config.networkName} (chain id ${state.config.chainId}).`);
     }
   }
 
@@ -175,24 +175,32 @@ const App = (() => {
 
   function explain(err) {
     const message = (err && err.message) || String(err);
-    if ((err && err.code === 4001) || /user (denied|rejected)/i.test(message)) return 'You rejected the request in MetaMask.';
+    if ((err && err.code === 4001) || /user (denied|rejected)/i.test(message)) return 'You rejected the request in your wallet.';
     const name = errorName(err);
     if (name) return FRIENDLY_ERRORS[name] || `The contract rejected the call (${name}).`;
-    return message;
+    if ((err && err.name === 'TransactionRevertedWithoutReasonError') || /reverted by the EVM/i.test(message)) {
+      return 'The transaction reverted on-chain. Refresh the page and try again.';
+    }
+    if (/validator found/i.test(message)) return 'One of the values is not valid. Check the form and try again.';
+    // Never dump a receipt or a long library message into a toast.
+    return message.length > 200 ? `${message.slice(0, 200)}…` : message;
   }
 
-  // Simulates the call first so a revert shows a clear reason before MetaMask opens.
+  // Simulates the call first so a revert shows a clear reason before the wallet opens. Sets the gas limit
+  // itself (estimate + 20%), because a wallet or node that does not estimate falls back to a small default.
   async function send(label, method) {
     const from = state.account || (await connect());
+    let gas;
     try {
       await method.call({ from });
+      gas = (BigInt(await method.estimateGas({ from })) * 12n) / 10n;
     } catch (err) {
       throw new Error(explain(err));
     }
-    toast(`${label}: confirm in MetaMask.`);
+    toast(`${label}: confirm in your wallet.`);
     let receipt;
     try {
-      receipt = await method.send({ from });
+      receipt = await method.send({ from, gas: gas.toString() });
     } catch (err) {
       throw new Error(explain(err));
     }
@@ -262,34 +270,64 @@ const App = (() => {
     return `<span class="badge ${escape(status)}">${escape(status)}</span>`;
   }
 
+  // Links to the block explorer, or plain text when none is configured (for example on a local chain).
+  function explorerLink(path, label) {
+    const base = state.config && state.config.explorerUrl;
+    return base ? `<a href="${base}/${path}" target="_blank" rel="noopener">${label}</a>` : `<span class="mono">${label}</span>`;
+  }
+
   function txLink(hash, text) {
-    return `<a href="${state.config.explorerUrl}/tx/${hash}" target="_blank" rel="noopener">${text || short(hash)}</a>`;
+    return explorerLink(`tx/${hash}`, text || short(hash));
   }
 
   function addressLink(address, text) {
-    return `<a href="${state.config.explorerUrl}/address/${address}" target="_blank" rel="noopener">${text || short(address)}</a>`;
+    return explorerLink(`address/${address}`, text || short(address));
   }
 
   function escape(value) {
     return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   }
 
+  // Short messages in the corner. While a modal dialog is open, they go inside it: anything outside a modal
+  // dialog sits behind its backdrop. Click a message to dismiss it.
   function toast(message, kind = '', txHash = null) {
     const el = document.createElement('div');
     el.className = `toast ${kind}`;
-    el.innerHTML = escape(message) + (txHash ? ` ${txLink(txHash, 'View on Etherscan')}` : '');
-    document.getElementById('toasts').appendChild(el);
-    setTimeout(() => el.remove(), kind === 'error' ? 9000 : 6000);
+    el.innerHTML = escape(message) + (txHash ? ` ${txLink(txHash, 'View transaction')}` : '');
+    el.title = 'Click to dismiss';
+    el.onclick = (ev) => { if (ev.target.tagName !== 'A') el.remove(); };
+    const dialog = document.querySelector('dialog[open] article');
+    if (dialog) el.classList.add('in-dialog');
+    (dialog || document.getElementById('toasts')).appendChild(el);
+    setTimeout(() => el.remove(), kind === 'error' ? 9000 : 5000);
   }
 
-  // Runs an async UI action with the button disabled and errors shown as a toast.
-  async function action(button, fn) {
+  // Asks before an action that cannot be undone. Resolves to true if the user confirms.
+  function confirmAction(message, confirmLabel = 'Confirm') {
+    const dialog = document.getElementById('confirm-dialog');
+    document.getElementById('confirm-message').textContent = message;
+    const ok = document.getElementById('confirm-ok');
+    ok.textContent = confirmLabel;
+    dialog.showModal();
+    return new Promise((resolve) => {
+      const done = (value) => () => { dialog.close(); resolve(value); };
+      ok.onclick = done(true);
+      document.getElementById('confirm-cancel').onclick = done(false);
+      dialog.oncancel = done(false);
+    });
+  }
+
+  // Runs an async UI action with the button disabled. Errors show as a toast and, if given, in `errorEl`.
+  async function action(button, fn, errorEl = null) {
     if (button) button.setAttribute('aria-busy', 'true');
     if (button) button.disabled = true;
+    if (errorEl) errorEl.textContent = '';
     try {
       return await fn();
     } catch (err) {
-      toast(err.message || String(err), 'error');
+      const message = err.message || String(err);
+      if (errorEl) errorEl.textContent = message;
+      toast(message, 'error');
       return undefined;
     } finally {
       if (button) {
@@ -313,7 +351,8 @@ const App = (() => {
       return;
     }
     const company = state.me.company;
-    const label = company ? `${escape(company.name)} · ${escape(company.status)}` : 'No company yet';
+    const label = company ? `${escape(company.name)} · ${escape(company.status)}`
+      : state.me.isAdmin ? 'Platform verifier' : 'No company yet';
     area.innerHTML = `
       <span class="wallet-chip">${short(state.me.wallet)}<small>${label}</small><small id="balance"></small></span>
       <button id="faucet-btn" class="secondary outline">Get tSGD</button>
@@ -328,7 +367,7 @@ const App = (() => {
       try {
         await connect();
         if (state.account !== state.me.wallet) {
-          banner(`You signed in as ${short(state.me.wallet)}, but MetaMask has not connected that account to this site. Click "Sign out", then sign in again and pick the account in MetaMask.`, true);
+          banner(`You signed in as ${short(state.me.wallet)}, but your wallet has not connected that account to this site. Click "Sign out", then sign in again and pick the account in your wallet.`, true);
         }
         await refreshBalance();
       } catch (err) {
@@ -397,6 +436,7 @@ const App = (() => {
 
   return {
     state, api, start, connect, signIn, send, ensureAllowance, reportTx, explain, refreshBalance, requireVerified, hasWallet,
+    confirmAction,
     toWei, fromWei, money, pct, date, dateTime, short, party, badge, txLink, addressLink, escape, toast, action,
   };
 })();

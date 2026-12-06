@@ -10,7 +10,7 @@
     <form id="new-invoice">
       <div class="grid">
         <label>Buyer <select name="buyer" id="buyer-select" required></select></label>
-        <label>Invoice number <input name="invoiceNumber" required maxlength="64" placeholder="INV-2026-0042"></label>
+        <label>Invoice number <input name="invoiceNumber" required maxlength="64" placeholder="e.g. INV-2026-0042"></label>
       </div>
       <div class="grid">
         <label>Face value (tSGD) <input name="faceValue" type="number" min="0.01" step="0.01" required></label>
@@ -19,7 +19,8 @@
       </div>
       <label>Description <textarea name="description" maxlength="1000" rows="2" placeholder="Goods or services delivered"></textarea></label>
       <label>Invoice document (PDF, PNG or JPEG, 2 MB at most) <input name="document" type="file" accept="application/pdf,image/png,image/jpeg" required></label>
-      <small class="muted">The document and invoice number stay off-chain. Only their hashes are recorded on Sepolia.</small>
+      <small class="muted">The document and invoice number stay off-chain. Only their hashes are recorded on-chain.</small>
+      <p class="form-error" id="invoice-error" role="alert"></p>
       <button type="submit">Save and register on-chain</button>
     </form>
   </details>

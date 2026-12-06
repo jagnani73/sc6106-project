@@ -16,8 +16,10 @@ App.start(async () => {
 
   const companies = await App.api('/companies');
   const buyers = companies.filter((c) => c.wallet !== me.wallet);
+  // No buyer is preselected: invoicing the wrong company by default would create a debt it never owed.
   document.getElementById('buyer-select').innerHTML = buyers.length
-    ? buyers.map((c) => `<option value="${e(c.wallet)}">${e(c.name)} (${App.short(c.wallet)})</option>`).join('')
+    ? '<option value="" disabled selected>Choose the buyer</option>'
+      + buyers.map((c) => `<option value="${e(c.wallet)}">${e(c.name)} (${App.short(c.wallet)})</option>`).join('')
     : '<option value="" disabled selected>No other verified company yet</option>';
 
   async function register(args) {
@@ -31,12 +33,15 @@ App.start(async () => {
     App.action(ev.submitter, async () => {
       await App.connect();
       const { createArgs } = await App.api('/invoices', { method: 'POST', form: new FormData(form) });
-      App.toast('Draft saved. Now confirm the registration in MetaMask.');
-      await register(createArgs);
-      form.reset();
-      form.issueDate.value = today;
-      await load();
-    });
+      App.toast('Draft saved. Now confirm the registration in your wallet.');
+      try {
+        await register(createArgs);
+        form.reset();
+        form.issueDate.value = today;
+      } finally {
+        await load(); // show the draft even when registration failed, so it can be retried or deleted
+      }
+    }, document.getElementById('invoice-error'));
   };
 
   // ---------------------------------------------------------------- list
@@ -45,6 +50,7 @@ App.start(async () => {
   const listDialog = document.getElementById('list-dialog');
   const listForm = document.getElementById('list-form');
   let listing = null;
+  let listingFeeBps = 0;
 
   function daysToDue(inv) {
     return Math.max((Date.parse(inv.dueAt) - Date.now()) / 86400000, 1 / 24);
@@ -60,8 +66,9 @@ App.start(async () => {
     }
     const discount = ((face - ask) / face) * 100;
     const apr = ((face - ask) / ask) * (365 / daysToDue(listing)) * 100;
+    const fee = (ask * listingFeeBps) / 10000;
     out.textContent = `Discount ${discount.toFixed(2)}%. A financier earns ${apr.toFixed(2)}% a year if the buyer pays on time. `
-      + 'The platform fee is deducted from what you receive.';
+      + `Platform fee ${(listingFeeBps / 100).toFixed(2)}% (${App.money(fee)}). You receive ${App.money(ask - fee)} when it is funded.`;
   }
 
   listForm.ask.oninput = previewAsk;
@@ -86,12 +93,15 @@ App.start(async () => {
   async function runAction(kind, inv, button) {
     await App.action(button, async () => {
       if (kind === 'delete') {
+        if (!(await App.confirmAction(`Delete the draft of invoice ${inv.invoiceNumber}? Its document is deleted too.`, 'Delete draft'))) return;
         await App.api(`/invoices/${inv.id}`, { method: 'DELETE' });
       } else if (kind === 'list') {
         listing = inv;
         listForm.reset();
+        await App.connect();
+        listingFeeBps = Number(await App.state.contracts.market.methods.feeBps().call());
         document.getElementById('list-summary').innerHTML = `Invoice ${e(inv.invoiceNumber)} for ${App.money(inv.faceValue)}, due ${App.date(inv.dueAt)}.`;
-        document.getElementById('list-preview').textContent = '';
+        document.getElementById('list-preview').textContent = 'Enter an ask price below the face value.';
         listDialog.showModal();
         return;
       } else {
@@ -106,6 +116,11 @@ App.start(async () => {
             docHash: inv.docHash,
           });
         } else if (kind === 'cancel') {
+          const ok = await App.confirmAction(
+            `Cancel invoice ${inv.invoiceNumber || `#${inv.tokenId}`}? It can no longer be financed. You can register it again afterwards.`,
+            'Cancel invoice',
+          );
+          if (!ok) return;
           await App.send('Cancel invoice', registry.methods.cancelInvoice(inv.tokenId));
         } else if (kind === 'delist') {
           await App.send('Delist invoice', market.methods.delistInvoice(inv.tokenId));

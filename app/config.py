@@ -38,6 +38,7 @@ class Config:
 
     CHAIN_ID = int(os.environ.get("CHAIN_ID", "11155111"))
     RPC_URL = os.environ.get("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com")
+    # Block explorer for transaction and address links. Set it empty (EXPLORER_URL=) on a local chain.
     EXPLORER_URL = os.environ.get("EXPLORER_URL", "https://sepolia.etherscan.io")
     DEPLOYMENT_FILE = os.environ.get("DEPLOYMENT_FILE", "deployments/sepolia.json")
 

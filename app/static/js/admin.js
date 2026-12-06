@@ -1,10 +1,12 @@
-/* global App */
+/* global App, Web3 */
 App.start(async () => {
   const root = document.getElementById('admin');
   const { me, config } = App.state;
   const e = App.escape;
   if (!me || !me.isAdmin) {
-    root.innerHTML = '<article>Only the platform verifier can open this page. Sign in with a wallet listed in ADMIN_WALLETS.</article>';
+    root.innerHTML = me
+      ? '<article>Only the platform verifier can open this page. Sign out and sign in with the verifier wallet.</article>'
+      : '<article>Connect the verifier wallet and sign in to open this page.</article>';
     return;
   }
   if (!config.configured) {
@@ -32,7 +34,7 @@ App.start(async () => {
       : unset ? '<button id="set-market">Link market (one time)</button>'
         : `Linked to ${App.addressLink(linkedMarket)}. Redeploy the registry.`;
     document.getElementById('checks').innerHTML = `
-      <table class="data"><tbody>
+      <div class="overflow-auto"><table class="data"><tbody>
         <tr><td>Registry is linked to this market contract</td><td>${tick(marketLinked)}</td><td>${marketAction}</td></tr>
         <tr><td>Connected wallet has VERIFIER_ROLE</td><td>${tick(iAmVerifier)}</td><td></td></tr>
         <tr><td>Connected wallet is market admin</td><td>${tick(iAmMarketAdmin)}</td><td></td></tr>
@@ -40,8 +42,8 @@ App.start(async () => {
           Registry ${App.addressLink(config.contracts.InvoiceRegistry)} ·
           Market ${App.addressLink(config.contracts.InvoiceMarket)} ·
           tSGD ${App.addressLink(config.contracts.TestSGD)}</td></tr>
-      </tbody></table>
-      <button id="force-sync" class="secondary outline">Sync events now</button>`;
+      </tbody></table></div>
+      <div class="section-actions"><button id="force-sync" class="secondary outline">Sync events now</button></div>`;
     document.getElementById('checks').removeAttribute('aria-busy');
     const link = document.getElementById('set-market');
     if (link) {
@@ -53,7 +55,7 @@ App.start(async () => {
     const syncBtn = document.getElementById('force-sync');
     syncBtn.onclick = () => App.action(syncBtn, async () => {
       const r = await App.api('/sync', { method: 'POST', body: { force: true } });
-      App.toast(`Synced to block ${r.lastBlock}. ${r.applied} new events.`, 'ok');
+      App.toast(`Synced to block ${r.lastBlock}. ${r.applied} new ${r.applied === 1 ? 'event' : 'events'}.`, 'ok');
       await loadAll();
     });
   }
@@ -80,14 +82,27 @@ App.start(async () => {
       ev.preventDefault();
       const f = ev.target;
       App.action(ev.submitter, async () => {
-        await App.send('Update fee', market.methods.setFee(Number(f.fee.value), f.treasury.value.trim()));
+        // An empty field would otherwise become 0 bps.
+        const raw = f.fee.value.trim();
+        const fee = Number(raw);
+        if (raw === '' || !Number.isInteger(fee) || fee < 0 || fee > 500) {
+          throw new Error('Enter the fee as a whole number of basis points from 0 to 500 (100 bps = 1%).');
+        }
+        const treasury = f.treasury.value.trim();
+        if (!new Web3().utils.isAddress(treasury)) throw new Error('Enter a valid treasury wallet address (0x followed by 40 hex characters).');
+        await App.send('Update fee', market.methods.setFee(fee, treasury));
         await loadSettings();
       });
     };
     document.getElementById('grace-form').onsubmit = (ev) => {
       ev.preventDefault();
       App.action(ev.submitter, async () => {
-        await App.send('Update grace period', market.methods.setGracePeriod(Math.round(Number(ev.target.hours.value) * 3600)));
+        const raw = ev.target.hours.value.trim();
+        const hours = Number(raw);
+        if (raw === '' || !Number.isFinite(hours) || hours < 0 || hours > 720) {
+          throw new Error('Enter the grace period in hours, from 0 to 720.');
+        }
+        await App.send('Update grace period', market.methods.setGracePeriod(Math.round(hours * 3600)));
         await loadSettings();
       });
     };
@@ -137,10 +152,15 @@ App.start(async () => {
         if (b.dataset.kind === 'reject') {
           rejecting = c;
           rejectForm.reset();
+          document.getElementById('reject-company').textContent = `${c.name} (UEN ${c.uen}, ${App.short(c.wallet)})`;
           rejectDialog.showModal();
           return;
         }
         App.action(b, async () => {
+          const rivals = pending.filter((p) => p.uenHash === c.uenHash && p.wallet !== c.wallet).length;
+          if (rivals && !(await App.confirmAction(
+            `${rivals} other ${rivals === 1 ? 'wallet has' : 'wallets have'} applied with UEN ${c.uen}. `
+            + `Verifying ${c.name} rejects ${rivals === 1 ? 'it' : 'them'} automatically. Continue?`, 'Verify'))) return;
           await App.send('Verify company', registry.methods.registerCompany(c.wallet, c.uenHash, c.name, c.financier));
           await loadCompanies();
         });
@@ -159,15 +179,29 @@ App.start(async () => {
       const c = others[Number(b.dataset.i)];
       b.onclick = () => App.action(b, async () => {
         if (b.dataset.kind === 'role') {
+          const question = c.financier
+            ? `Remove the financier role from ${c.name}? It can no longer see listed invoices or fund them.`
+            : `Make ${c.name} a financier? It will see listed invoices and their documents, and can fund them.`;
+          if (!(await App.confirmAction(question, c.financier ? 'Remove role' : 'Make financier'))) return;
           await App.send(c.financier ? 'Remove financier role' : 'Grant financier role',
             registry.methods.setFinancier(c.wallet, !c.financier));
         } else {
           const active = c.status !== 'verified';
+          if (!active && !(await App.confirmAction(
+            `Suspend ${c.name}? It cannot register, list or fund invoices until you restore it. It can still repay.`,
+            'Suspend'))) return;
           await App.send(active ? 'Restore company' : 'Suspend company', registry.methods.setCompanyActive(c.wallet, active));
         }
         await loadCompanies();
       });
     });
+
+    // Rejected applications, with the reason, so a verifier can see what happened to each one.
+    const rejected = companies.filter((c) => c.status === 'rejected');
+    document.getElementById('rejected-rows').innerHTML = rejected.length ? rejected.map((c) => `<tr>
+        <td>${e(c.name)}</td><td class="mono">${e(c.uen || '–')}</td><td>${App.addressLink(c.wallet)}</td>
+        <td>${e(c.reviewNote || '–')}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="empty">No rejected applications.</td></tr>';
   }
 
   async function loadInvoices() {

@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from flask import current_app, jsonify, request, send_file
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from web3 import Web3
 
 from ..auth import (ApiError, company_of, current_wallet, is_admin, login_required, normalise_wallet,
@@ -141,6 +141,15 @@ def create_invoice():
         raise ApiError(409, f"This {what} already backs live invoice #{existing}. It cannot be financed twice.",
                        existingTokenId=existing, kind=kind)
 
+    # An earlier draft of the same invoice (same number or document) whose registration failed or was never
+    # sent is replaced, so a retry does not leave an orphan behind. The checks above show none is on-chain.
+    stale = db.session.execute(select(Invoice).where(
+        Invoice.supplier_wallet == supplier.wallet, Invoice.status == "draft", Invoice.token_id.is_(None),
+        or_(Invoice.invoice_key == to_hex(key), Invoice.doc_hash == to_hex(doc_hash)),
+    )).scalars().all()
+    for old in stale:
+        db.session.delete(old)
+
     inv = Invoice(
         supplier_wallet=supplier.wallet, buyer_wallet=buyer.wallet, invoice_number=number,
         invoice_number_hash=to_hex(number_hash), invoice_key=to_hex(key), doc_hash=to_hex(doc_hash), document=document,
@@ -230,11 +239,15 @@ def delete_draft(invoice_id):
         raise ApiError(404, "No such invoice.")
     if inv.status != "draft":
         raise ApiError(409, "Only drafts that are not on-chain can be deleted.")
-    # The server may not have indexed a registration yet. Ask the registry before deleting the only copy
-    # of the invoice number and document.
+    # The server may not have indexed this draft's registration yet. Ask the registry before deleting the only
+    # copy of the invoice number and document. A live token that another row already holds is a different
+    # registration of the same invoice, so this draft is an orphan and may go.
     supplier_uen = bytes.fromhex(company_of(inv.supplier_wallet).uen_hash[2:])
-    if _live_tokens(bytes.fromhex(inv.invoice_key[2:]), doc_key(supplier_uen, bytes.fromhex(inv.doc_hash[2:]))):
-        raise ApiError(409, "This invoice is already registered on-chain. Refresh in a minute instead of deleting it.")
+    live = _live_tokens(bytes.fromhex(inv.invoice_key[2:]), doc_key(supplier_uen, bytes.fromhex(inv.doc_hash[2:])))
+    for _, token in live:
+        if db.session.execute(select(Invoice.id).filter_by(token_id=token)).first() is None:
+            raise ApiError(409, "This invoice is already registered on-chain. "
+                                "Refresh in a minute instead of deleting it.")
     db.session.delete(inv)
     db.session.commit()
     return jsonify({"ok": True})

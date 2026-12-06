@@ -13,6 +13,11 @@ from web3 import Web3
 from web3.exceptions import TransactionNotFound
 
 ABI_DIR = Path(__file__).parent / "static" / "abi"
+NETWORK_NAMES = {11155111: "the Sepolia test network", 1337: "a local test chain"}
+
+
+def network_name(chain_id: int) -> str:
+    return NETWORK_NAMES.get(chain_id, f"chain {chain_id}")
 CONTRACT_LABELS = {"InvoiceRegistry": "registry", "InvoiceMarket": "market", "TestSGD": "token"}
 JS_SAFE_INT = 2**53
 
@@ -91,6 +96,7 @@ class ChainService:
             "configured": self.configured,
             "chainId": self.chain_id,
             "chainIdHex": hex(self.chain_id),
+            "networkName": network_name(self.chain_id),
             "explorerUrl": self.explorer_url,
             "contracts": self.addresses,
         }

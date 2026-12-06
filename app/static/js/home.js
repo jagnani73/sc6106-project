@@ -2,7 +2,8 @@
 App.start(async () => {
   const el = document.getElementById('stats');
   const s = await App.api('/stats');
-  const hours = (v) => (v === null ? '–' : `${Number(v).toFixed(1)} h`);
+  // Short durations read better in minutes: 0.04 h would otherwise show as "0.0 h".
+  const hours = (v) => (v === null ? '–' : Number(v) < 1 ? `${Math.round(Number(v) * 60)} min` : `${Number(v).toFixed(1)} h`);
   const days = (v) => (v === null ? '–' : `${Number(v).toFixed(1)} days`);
   const tiles = [
     ['Invoices registered', s.invoicesRegistered],
@@ -14,7 +15,7 @@ App.start(async () => {
     ['Time from listing to funding', hours(s.avgHoursListedToFunded)],
     ['Time for buyer confirmation', hours(s.avgHoursToConfirm)],
     ['Repayment rate', App.pct(s.repaymentRatePct)],
-    ['Double-financing attempts blocked', s.duplicateAttemptsBlocked],
+    ['Duplicate invoices blocked (distinct)', s.duplicateAttemptsBlocked],
     ['Verified companies', s.verifiedCompanies],
   ];
   el.innerHTML = tiles
