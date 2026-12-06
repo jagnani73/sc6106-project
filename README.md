@@ -29,7 +29,7 @@ The registry catches exact duplicates only. A supplier who changes the invoice n
 
 ## How it works
 
-1. **Verify.** The platform verifier links each company wallet to its Singapore UEN with `registerCompany`. One UEN maps to one wallet. The verifier also decides whether the company is a financier (for example a bank or licensed lender). Only financiers can see listed invoices and fund them.
+1. **Verify.** A company signs in with one wallet account and applies with its name, UEN and contact email. The application is locked while the verifier reviews it. The platform verifier links each company wallet to its Singapore UEN with `registerCompany`. One UEN maps to one wallet. The verifier also decides whether the company is a financier (for example a bank or licensed lender). Only financiers can see listed invoices and fund them.
 2. **Register.** The supplier uploads the invoice to the API. The API stores the document and invoice number off-chain and returns their hashes. The supplier then calls `createInvoice`, which mints an ERC-721 invoice token.
 3. **Confirm.** The buyer checks the document and calls `confirmInvoice`. Nobody can list an invoice that the buyer has not confirmed.
 4. **Finance.** The supplier calls `listInvoice` with an ask price below face value. A verified financier calls `fundInvoice`. The financier pays the ask price in tSGD, the supplier receives it less the platform fee, and the invoice token moves to the financier.
@@ -132,7 +132,7 @@ Sepolia deployment (`deployments/sepolia.json`):
 - State changes happen before token transfers, and the funding and repayment functions use `nonReentrant`.
 - The API checks file signatures on uploads, blocks cross-site writes, sends `nosniff`, and forbids framing by other sites (`X-Frame-Options: SAMEORIGIN`). The session cookie is `HttpOnly`, `SameSite=Lax` and, outside debug mode, `Secure`.
 - The pages load web3.js and Pico CSS from jsDelivr with Subresource Integrity (SRI) hashes, so a changed file does not run.
-- The pages simulate each transaction before the wallet prompt. A payment (fund or repay) is checked and reviewed before the tSGD approval, so a payment that would fail costs no approval gas. Only one payment runs at a time, so two payments cannot share one allowance. Irreversible actions, such as confirming an invoice, marking a default or pausing the market, ask for confirmation first.
+- The pages simulate each transaction before the wallet prompt. A payment (fund or repay) is checked and reviewed before the tSGD approval, so a payment that would fail costs no approval gas. Only one payment runs at a time, so two payments cannot share one allowance. When a payment needs an approval, the button and the wallet prompts show "Step 1 of 2" and "Step 2 of 2", and the page waits until the network shows the approval before it simulates the payment. Irreversible actions, such as confirming an invoice, marking a default or pausing the market, ask for confirmation first.
 
 ### Trust assumptions
 
