@@ -19,8 +19,10 @@ def create_app(overrides: dict | None = None) -> Flask:
     if app.config.get("BEHIND_PROXY"):
         from werkzeug.middleware.proxy_fix import ProxyFix
 
-        # One proxy hop (Render's), so the sign-in message shows the public https URL.
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+        # One proxy hop (Render's), so the sign-in message shows https. The host is NOT taken from
+        # X-Forwarded-Host: a phishing server could set it to its own domain, get a sign-in message that
+        # names that domain, and pass MetaMask's domain check. Render routes by the real Host header.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
     db.init_app(app)
     migrate.init_app(app, db)

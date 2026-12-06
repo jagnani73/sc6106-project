@@ -43,6 +43,19 @@ def test_message_binds_address_and_chain(client):
     assert "Nonce: " in message
 
 
+def test_forwarded_host_cannot_change_the_sign_in_domain(app):
+    from app import create_app
+
+    proxied = create_app({**app.config, "BEHIND_PROXY": True})
+    message = proxied.test_client().post(
+        "/api/auth/nonce", json={"address": Account.create().address},
+        headers={"Host": "invoicechain.example", "X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "https"},
+    ).get_json()["message"]
+    assert message.startswith("invoicechain.example wants you to sign in")
+    assert "URI: https://invoicechain.example" in message
+    assert "evil.example" not in message
+
+
 def test_invalid_address_and_garbage_signature(client):
     assert client.post("/api/auth/nonce", json={"address": "0x123"}).status_code == 400
     client.post("/api/auth/nonce", json={"address": Account.create().address})
