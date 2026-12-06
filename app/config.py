@@ -8,8 +8,9 @@ load_dotenv()
 
 
 def _database_url() -> str:
-    """Render gives postgres:// or postgresql:// URLs. SQLAlchemy needs the psycopg 3 driver name."""
-    url = os.environ.get("DATABASE_URL", "")
+    """SQLite file in instance/ for local development. Render gives postgres:// or postgresql:// URLs;
+    SQLAlchemy needs the psycopg 3 driver name for those."""
+    url = os.environ.get("DATABASE_URL") or "sqlite:///sc6106.db"
     for prefix in ("postgres://", "postgresql://"):
         if url.startswith(prefix):
             return "postgresql+psycopg://" + url[len(prefix):]

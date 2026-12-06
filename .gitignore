@@ -41,3 +41,7 @@ Thumbs.db
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Local SQLite database and tool caches
+instance/
+.ruff_cache/

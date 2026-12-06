@@ -4,19 +4,18 @@ confidential invoice details (number, document, description) that never go on-ch
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import (JSON, BigInteger, Date, DateTime, Index, LargeBinary, Numeric, String, Text, UniqueConstraint,
-                        text)
+from sqlalchemy import JSON, BigInteger, Date, Index, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from .extensions import db
+from .types import ExactDecimal, UTCDateTime
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# tSGD has 18 decimals. Numeric(38, 18) holds up to 10^20 tSGD exactly.
-Amount = Numeric(38, 18)
+REGISTERED = text("status IN ('verified', 'suspended')")
 
 
 class Company(db.Model):
@@ -26,7 +25,7 @@ class Company(db.Model):
     __tablename__ = "companies"
     __table_args__ = (
         Index("uq_companies_uen_hash_registered", "uen_hash", unique=True,
-              postgresql_where=text("status IN ('verified', 'suspended')")),
+              postgresql_where=REGISTERED, sqlite_where=REGISTERED),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -34,13 +33,15 @@ class Company(db.Model):
     name: Mapped[str] = mapped_column(String(200))  # the on-chain name once verified
     uen: Mapped[str | None] = mapped_column(String(10), index=True)  # None when registered outside the app
     uen_hash: Mapped[str] = mapped_column(String(66), index=True)
+    # Requested at application; once verified, the on-chain flag. Only financiers may fund invoices.
+    financier: Mapped[bool] = mapped_column(default=False)
     email: Mapped[str | None] = mapped_column(String(254))
     # pending -> verified (on-chain CompanyRegistered) | rejected (off-chain review)
     # verified <-> suspended (on-chain CompanyStatusChanged)
     status: Mapped[str] = mapped_column(String(20), default="pending")
     review_note: Mapped[str | None] = mapped_column(String(500))
-    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    applied_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     verify_tx: Mapped[str | None] = mapped_column(String(66))
 
 
@@ -63,24 +64,25 @@ class Invoice(db.Model):
     document_type: Mapped[str | None] = mapped_column(String(100))
     description: Mapped[str | None] = mapped_column(Text)
 
-    face_value: Mapped[Decimal] = mapped_column(Amount)
-    ask_price: Mapped[Decimal | None] = mapped_column(Amount)
-    fee: Mapped[Decimal | None] = mapped_column(Amount)
+    # Amounts in tSGD (18 decimals), stored exactly.
+    face_value: Mapped[Decimal] = mapped_column(ExactDecimal)
+    ask_price: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+    fee: Mapped[Decimal | None] = mapped_column(ExactDecimal)
     issue_date: Mapped[date | None] = mapped_column(Date)
-    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    due_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
     # draft (off-chain only) -> pending -> confirmed -> listed -> funded -> repaid | defaulted
     # pending -> rejected; pending | confirmed -> cancelled; listed -> confirmed (delisted)
     status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
     repaid_late: Mapped[bool | None] = mapped_column()
 
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    registered_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     registered_tx: Mapped[str | None] = mapped_column(String(66))
-    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    listed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    funded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    listed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    funded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    settled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class ChainEvent(db.Model):
@@ -93,7 +95,7 @@ class ChainEvent(db.Model):
     tx_hash: Mapped[str] = mapped_column(String(66))
     log_index: Mapped[int] = mapped_column()
     block_number: Mapped[int] = mapped_column(BigInteger, index=True)
-    block_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    block_time: Mapped[datetime] = mapped_column(UTCDateTime)
     contract: Mapped[str] = mapped_column(String(20))
     name: Mapped[str] = mapped_column(String(40))
     token_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
@@ -110,7 +112,7 @@ class DuplicateAttempt(db.Model):
     buyer_wallet: Mapped[str] = mapped_column(String(42))
     kind: Mapped[str] = mapped_column(String(20))  # invoice_number | document
     existing_token_id: Mapped[int] = mapped_column(BigInteger)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class SyncState(db.Model):
@@ -118,4 +120,4 @@ class SyncState(db.Model):
 
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     last_block: Mapped[int] = mapped_column(BigInteger)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
