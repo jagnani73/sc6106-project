@@ -1,0 +1,80 @@
+from eth_account import Account
+
+from tests.conftest import ADMIN, sign_in, tx, uen_hash
+
+
+def registered(chain, block, wallet, name, uen):
+    h = tx()
+    return chain.event("CompanyRegistered", {"wallet": wallet, "uenHash": uen_hash(uen), "name": name}, h, block=block)
+
+
+def test_tx_states(client, chain):
+    sign_in(client, Account.create())
+    assert client.post("/api/tx", json={"txHash": "0x1234"}).status_code == 400
+    pending = "0x" + "ab" * 32
+    assert client.post("/api/tx", json={"txHash": pending}).status_code == 202
+    failed = "0x" + "cd" * 32
+    chain.fail(failed)
+    assert client.post("/api/tx", json={"txHash": failed}).status_code == 422
+
+
+def test_tx_requires_sign_in(client):
+    assert client.post("/api/tx", json={"txHash": "0x" + "ab" * 32}).status_code == 401
+
+
+def test_sync_indexes_logs_and_advances_cursor(client, chain):
+    wallet = Account.create().address.lower()
+    chain.head = 160
+    chain.logs = [registered(chain, 120, wallet, "Remix Registered Pte Ltd", "202100009D")]
+
+    first = client.post("/api/sync", json={}).get_json()
+    assert (first["skipped"], first["applied"], first["lastBlock"], first["behind"]) == (False, 1, 160, 0)
+
+    # The verifier sees a company registered straight from Remix, without an application.
+    admin = client
+    sign_in(admin, ADMIN)
+    companies = admin.get("/api/companies").get_json()
+    assert [(c["name"], c["status"], c["uen"]) for c in companies] == [("Remix Registered Pte Ltd", "verified", None)]
+
+
+def test_sync_is_throttled_unless_admin_forces(client, chain, new_client):
+    chain.head = 110
+    assert client.post("/api/sync", json={}).get_json()["skipped"] is False
+    assert client.post("/api/sync", json={}).get_json()["skipped"] is True
+    assert client.post("/api/sync", json={"force": True}).get_json()["skipped"] is True  # not admin
+
+    admin = new_client()
+    sign_in(admin, ADMIN)
+    assert admin.post("/api/sync", json={"force": True}).get_json()["skipped"] is False
+
+
+def test_sync_scans_in_chunks(app, client, chain):
+    app.config["SYNC_CHUNK_BLOCKS"] = 10
+    app.config["SYNC_MAX_CHUNKS"] = 2
+    try:
+        chain.head = 200
+        result = client.post("/api/sync", json={}).get_json()
+        assert result["lastBlock"] == 119  # start block 100, two ranges of 10 blocks
+        assert result["behind"] == 81
+    finally:
+        app.config["SYNC_CHUNK_BLOCKS"] = 5000
+        app.config["SYNC_MAX_CHUNKS"] = 20
+
+
+def test_receipt_and_sync_do_not_double_apply(client, chain):
+    account = Account.create()
+    sign_in(client, account)
+    client.post("/api/companies", json={"name": "Acme Components Pte Ltd", "uen": "201912345A", "email": "a@b.co"})
+    event = registered(chain, 105, account.address.lower(), "Acme Components Pte Ltd", "201912345A")
+    chain.mine(event.tx_hash, event)
+    chain.head = 110
+
+    assert client.post("/api/tx", json={"txHash": event.tx_hash}).get_json()["applied"] == 1
+    assert client.post("/api/sync", json={}).get_json()["applied"] == 0
+
+
+def test_config_reports_chain(client):
+    body = client.get("/api/config").get_json()
+    assert body["configured"] is True
+    assert body["chainId"] == 11155111
+    assert body["abiBase"] == "/static/abi/"

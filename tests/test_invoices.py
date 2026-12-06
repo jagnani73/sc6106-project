@@ -1,0 +1,279 @@
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+
+import pytest
+from eth_account import Account
+from web3 import Web3
+
+from app.chain import invoice_key
+from tests.conftest import ADMIN, sign_in, tx, uen_hash, verify_company
+
+SGT = timezone(timedelta(hours=8))
+WEI = 10**18
+PDF = b"%PDF-1.7\n% SC6106 test invoice\n"
+STATUS = {"pending": 1, "confirmed": 2, "rejected": 3, "cancelled": 4, "listed": 5, "funded": 6, "repaid": 7}
+
+
+@pytest.fixture
+def parties(client, chain, new_client):
+    """Supplier, buyer, financier and outsider: each a verified company with its own signed-in client."""
+    result = {}
+    for role, name, uen in (
+        ("supplier", "Acme Components Pte Ltd", "201912345A"),
+        ("buyer", "Global Retail Pte Ltd", "198700001K"),
+        ("financier", "Lion City Capital Pte Ltd", "200500077M"),
+        ("outsider", "Other Trading Pte Ltd", "201500321C"),
+    ):
+        c = new_client()
+        account = Account.create()
+        verify_company(c, chain, account, name, uen)
+        result[role] = {"client": c, "wallet": account.address.lower(), "uen": uen}
+    return result
+
+
+def draft(parties, number="INV-2026-001", face="10000", days=30, document=PDF, mimetype="application/pdf", **extra):
+    today = datetime.now(SGT).date()
+    data = {
+        "buyer": parties["buyer"]["wallet"],
+        "invoiceNumber": number,
+        "faceValue": face,
+        "issueDate": today.isoformat(),
+        "dueDate": (today + timedelta(days=days)).isoformat(),
+        "description": "Electronic components, PO 7781",
+        "document": (BytesIO(document), "invoice.pdf", mimetype),
+        **extra,
+    }
+    return parties["supplier"]["client"].post("/api/invoices", data=data, content_type="multipart/form-data")
+
+
+def mine_and_report(client, chain, *specs, contract="registry"):
+    """specs: (event name, args[, contract]). Mines one transaction and reports it through the API."""
+    h = tx()
+    events = [chain.event(s[0], s[1], h, contract=s[2] if len(s) > 2 else contract) for s in specs]
+    chain.mine(h, *events)
+    response = client.post("/api/tx", json={"txHash": h})
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()
+
+
+def status_change(token_id, old, new):
+    return ("InvoiceStatusChanged", {"tokenId": token_id, "from": STATUS.get(old, 0), "to": STATUS[new]})
+
+
+def listed(parties, ask_tsgd, face_tsgd=10000, token_id=1):
+    """The two events of a listInvoice transaction."""
+    return (
+        status_change(token_id, "confirmed", "listed"),
+        ("InvoiceListed", {"tokenId": token_id, "supplier": parties["supplier"]["wallet"],
+                           "askPrice": str(ask_tsgd * WEI), "faceValue": str(face_tsgd * WEI)}, "market"),
+    )
+
+
+def register_on_chain(parties, chain, created, token_id=1):
+    args = created["createArgs"]
+    mine_and_report(parties["supplier"]["client"], chain,
+                    ("InvoiceCreated", {
+                        "tokenId": token_id, "supplier": parties["supplier"]["wallet"], "buyer": args["buyer"].lower(),
+                        "faceValue": args["faceValueWei"], "dueDate": args["dueDate"],
+                        "invoiceKey": "0x" + "11" * 32, "docHash": args["docHash"]}),
+                    status_change(token_id, "none", "pending"))
+
+
+# ---------------------------------------------------------------- draft creation and validation
+
+
+def test_draft_returns_create_args(parties):
+    response = draft(parties)
+    body = response.get_json()
+    assert response.status_code == 201, body
+    assert body["invoice"]["status"] == "draft"
+    args = body["createArgs"]
+    assert args["buyer"] == Web3.to_checksum_address(parties["buyer"]["wallet"])
+    assert args["faceValueWei"] == str(10000 * WEI)
+    assert args["invoiceNumberHash"] == Web3.keccak(text="INV-2026-001").to_0x_hex()
+    assert args["docHash"] == Web3.keccak(PDF).to_0x_hex()
+    due = datetime.fromtimestamp(args["dueDate"], tz=SGT)
+    assert (due.hour, due.minute) == (23, 59)
+
+
+def test_invoice_number_is_normalised(parties):
+    args = draft(parties, number="  inv-2026-001 ").get_json()["createArgs"]
+    assert args["invoiceNumberHash"] == Web3.keccak(text="INV-2026-001").to_0x_hex()
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"face": "0"}, "face value"),
+    ({"face": "10.001"}, "face value"),
+    ({"days": -1}, "due date"),
+    ({"days": 400}, "due date"),
+    ({"document": b"<html>not a pdf</html>"}, "does not match"),
+    ({"mimetype": "text/html"}, "PDF, PNG or JPEG"),
+])
+def test_draft_validation(parties, change, message):
+    response = draft(parties, **change)
+    assert response.status_code == 400
+    assert message in response.get_json()["error"]
+
+
+def test_document_size_limit(parties):
+    response = draft(parties, document=PDF + b"0" * (2 * 1024 * 1024))
+    assert response.status_code == 400
+
+
+def test_buyer_must_be_verified(parties, new_client):
+    unverified = new_client()
+    account = Account.create()
+    sign_in(unverified, account)
+    response = draft(parties, buyer=account.address.lower())
+    assert response.status_code == 400
+
+
+def test_unverified_supplier_cannot_create(client):
+    sign_in(client, Account.create())
+    assert client.post("/api/invoices", data={}, content_type="multipart/form-data").status_code == 403
+
+
+# ---------------------------------------------------------------- double financing
+
+
+def test_duplicate_invoice_number_is_blocked_and_counted(parties, chain, client):
+    key = invoice_key(bytes.fromhex(uen_hash("201912345A")[2:]), bytes.fromhex(uen_hash("198700001K")[2:]),
+                      bytes(Web3.keccak(text="INV-2026-001")))
+    chain.keys[key] = 7
+    response = draft(parties)
+    assert response.status_code == 409
+    assert response.get_json()["existingTokenId"] == 7
+    assert client.get("/api/stats").get_json()["duplicateAttemptsBlocked"] == 1
+
+
+def test_duplicate_document_is_blocked(parties, chain):
+    chain.docs[bytes(Web3.keccak(PDF))] = 3
+    response = draft(parties, number="INV-NEW")
+    assert response.status_code == 409
+    assert response.get_json()["kind"] == "document"
+
+
+# ---------------------------------------------------------------- lifecycle
+
+
+def test_full_lifecycle_through_events(parties, chain, client):
+    created = draft(parties).get_json()
+    invoice_id = created["invoice"]["id"]
+    register_on_chain(parties, chain, created)
+
+    supplier, buyer, financier = (parties[r]["client"] for r in ("supplier", "buyer", "financier"))
+    inv = supplier.get(f"/api/invoices/{invoice_id}").get_json()
+    assert (inv["tokenId"], inv["status"]) == (1, "pending")
+    assert [i["id"] for i in buyer.get("/api/invoices?view=buyer").get_json()] == [invoice_id]
+
+    mine_and_report(buyer, chain, status_change(1, "pending", "confirmed"))
+    ask, fee = 9700 * WEI, 9700 * WEI * 50 // 10_000
+    mine_and_report(supplier, chain, *listed(parties, 9700))
+    market = financier.get("/api/invoices?view=market").get_json()
+    assert [(i["id"], i["askPrice"], i["discountPct"]) for i in market] == [(invoice_id, "9700", 3.0)]
+    assert market[0]["yieldApr"] > 30  # 3% discount over about 30 days
+
+    mine_and_report(financier, chain, status_change(1, "listed", "funded"),
+                    ("Transfer", {"from": parties["supplier"]["wallet"], "to": parties["financier"]["wallet"],
+                                  "tokenId": 1}),
+                    ("InvoiceFunded", {"tokenId": 1, "financier": parties["financier"]["wallet"],
+                                       "supplier": parties["supplier"]["wallet"], "price": str(ask),
+                                       "fee": str(fee)}, "market"))
+    portfolio = financier.get("/api/invoices?view=financier").get_json()
+    assert [(i["id"], i["status"], i["fee"]) for i in portfolio] == [(invoice_id, "funded", "48.5")]
+
+    mine_and_report(buyer, chain, status_change(1, "funded", "repaid"),
+                    ("InvoiceRepaid", {"tokenId": 1, "buyer": parties["buyer"]["wallet"],
+                                       "holder": parties["financier"]["wallet"], "amount": str(10000 * WEI),
+                                       "late": False}, "market"))
+
+    detail = supplier.get(f"/api/invoices/{invoice_id}").get_json()
+    assert detail["status"] == "repaid"
+    assert detail["repaidLate"] is False
+    assert [e["name"] for e in detail["events"]] == [
+        "InvoiceCreated", "InvoiceStatusChanged", "InvoiceStatusChanged", "InvoiceStatusChanged", "InvoiceListed",
+        "InvoiceStatusChanged", "Transfer", "InvoiceFunded", "InvoiceStatusChanged", "InvoiceRepaid",
+    ]
+
+    stats = client.get("/api/stats").get_json()
+    assert stats["invoicesRegistered"] == 1
+    assert stats["financedCount"] == 1
+    assert stats["financedVolume"] == "9700"
+    assert stats["repaidVolume"] == "10000"
+    assert stats["avgDiscountPct"] == 3.0
+    assert stats["repaymentRatePct"] == 100.0
+    assert stats["verifiedCompanies"] == 4
+
+
+def test_invoice_created_outside_the_app_is_indexed(parties, chain):
+    mine_and_report(parties["supplier"]["client"], chain, ("InvoiceCreated", {
+        "tokenId": 9, "supplier": parties["supplier"]["wallet"], "buyer": parties["buyer"]["wallet"],
+        "faceValue": str(500 * WEI), "dueDate": 1_900_000_000, "invoiceKey": "0x" + "22" * 32,
+        "docHash": "0x" + "33" * 32}))
+    rows = parties["supplier"]["client"].get("/api/invoices?view=supplier").get_json()
+    assert [(r["tokenId"], r["faceValue"], r["invoiceNumber"]) for r in rows] == [(9, "500", None)]
+
+
+def test_delist_clears_ask_price(parties, chain):
+    created = draft(parties).get_json()
+    register_on_chain(parties, chain, created)
+    supplier = parties["supplier"]["client"]
+    mine_and_report(supplier, chain, status_change(1, "pending", "confirmed"))
+    mine_and_report(supplier, chain, *listed(parties, 9000))
+    mine_and_report(supplier, chain, status_change(1, "listed", "confirmed"),
+                    ("InvoiceDelisted", {"tokenId": 1}, "market"))
+    inv = supplier.get(f"/api/invoices/{created['invoice']['id']}").get_json()
+    assert (inv["status"], inv["askPrice"]) == ("confirmed", None)
+
+
+# ---------------------------------------------------------------- visibility
+
+
+def test_outsider_sees_invoice_only_while_listed(parties, chain):
+    created = draft(parties).get_json()
+    invoice_id = created["invoice"]["id"]
+    register_on_chain(parties, chain, created)
+    outsider = parties["outsider"]["client"]
+    assert outsider.get(f"/api/invoices/{invoice_id}").status_code == 404
+    assert outsider.get(f"/api/invoices/{invoice_id}/document").status_code == 404
+
+    supplier = parties["supplier"]["client"]
+    mine_and_report(supplier, chain, status_change(1, "pending", "confirmed"))
+    mine_and_report(supplier, chain, *listed(parties, 9000))
+    assert outsider.get(f"/api/invoices/{invoice_id}").status_code == 200
+    document = outsider.get(f"/api/invoices/{invoice_id}/document")
+    assert document.status_code == 200
+    assert document.data == PDF
+    assert document.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_buyer_does_not_see_drafts(parties):
+    draft(parties)
+    assert parties["buyer"]["client"].get("/api/invoices?view=buyer").get_json() == []
+
+
+def test_all_view_is_admin_only(parties, new_client):
+    draft(parties)
+    assert parties["supplier"]["client"].get("/api/invoices?view=all").status_code == 403
+    admin = new_client()
+    sign_in(admin, ADMIN)
+    # The verifier needs no company of its own for the overview, but it does for the company views.
+    assert len(admin.get("/api/invoices?view=all").get_json()) == 1
+    assert admin.get("/api/invoices?view=supplier").status_code == 403
+
+
+def test_only_supplier_deletes_only_drafts(parties, chain):
+    first = draft(parties).get_json()["invoice"]["id"]
+    assert parties["buyer"]["client"].delete(f"/api/invoices/{first}").status_code == 404
+    assert parties["supplier"]["client"].delete(f"/api/invoices/{first}").status_code == 200
+
+    created = draft(parties, number="INV-2").get_json()
+    register_on_chain(parties, chain, created)
+    assert parties["supplier"]["client"].delete(f"/api/invoices/{created['invoice']['id']}").status_code == 409
+
+
+def test_token_metadata_is_public_and_minimal(parties, chain, client):
+    register_on_chain(parties, chain, draft(parties).get_json())
+    meta = client.get("/api/tokens/1").get_json()
+    assert meta["name"] == "SC6106 Invoice #1"
+    assert "INV-2026-001" not in str(meta)
