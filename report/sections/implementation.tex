@@ -39,7 +39,7 @@ Two custom column types give the same behaviour on SQLite and PostgreSQL (NFR4):
 
 \subsection{Frontend}
 
-Each page script uses one shared module for the wallet, the API and formatting. Before each wallet prompt, the module simulates the transaction with \code{eth\_call}, estimates the gas, and shows a confirmation dialog with the effect of the action. It refuses to send when MetaMask is on another account than the signed-in session. The pages load web3.js and Pico CSS from a content delivery network with Subresource Integrity hashes, and escape every dynamic value before it enters the page.
+Each page script uses one shared module for the wallet, the API and formatting. Before each wallet prompt, the module simulates the transaction with \code{eth\_call}, estimates the gas, and shows a confirmation dialog with the effect of the action. It refuses to send when MetaMask is on another account than the signed-in session. A payment needs a token approval first. When the wallet can batch calls\autocite{eip5792}, as MetaMask smart accounts can, the approval and the payment run as one atomic transaction with one confirmation. Other wallets confirm two transactions, and the page labels them as steps. The pages load web3.js and Pico CSS from a content delivery network with Subresource Integrity hashes, and escape every dynamic value before it enters the page.
 
 \subsection{Deployment}
 
