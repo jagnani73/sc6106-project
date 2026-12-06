@@ -261,7 +261,7 @@ def token_metadata(token_id):
         raise ApiError(404, "No such token.")
     return jsonify({
         "name": f"SC6106 Invoice #{token_id}",
-        "description": "A tokenised trade receivable. The holder receives the repayment at maturity.",
+        "description": "A tokenised trade receivable. The token holder receives the repayment.",
         "attributes": [
             {"trait_type": "Status", "value": inv.status},
             {"trait_type": "Face value (tSGD)", "value": amount(inv.face_value)},

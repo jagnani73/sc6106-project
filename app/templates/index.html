@@ -2,9 +2,10 @@
 {% block content %}
 <section>
   <hgroup>
-    <h1>Invoice financing that cannot be double-pledged</h1>
-    <p>Suppliers turn buyer-confirmed invoices into cash today. Financiers buy them at a discount and are repaid
-      at maturity. A shared ledger ensures that one invoice backs one financing, at most.</p>
+    <h1>Invoice financing with a shared registry against double financing</h1>
+    <p>Suppliers sell buyer-confirmed invoices to financiers at a discount and receive tSGD before the due date.
+      A shared on-chain registry rejects a second live invoice with the same supplier, buyer and invoice number,
+      or with the same document. The buyer must confirm each invoice before anyone can finance it.</p>
   </hgroup>
   <div class="actions">
     <a href="/onboard" role="button">Onboard your company</a>
@@ -22,7 +23,7 @@
       that the buyer has not confirmed.</li>
     <li><strong>Finance.</strong> The supplier lists the invoice at a discount. A verified financier pays the ask
       price in tSGD and receives the invoice token.</li>
-    <li><strong>Repay.</strong> At maturity the buyer pays the face value. The market sends it to the token holder.</li>
+    <li><strong>Repay.</strong> The buyer pays the face value by the due date. The market sends it to the token holder.</li>
   </ol>
 </section>
 
