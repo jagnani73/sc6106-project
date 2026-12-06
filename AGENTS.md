@@ -66,12 +66,23 @@ Ganache has no `personal_sign`; the test wallet maps it to `eth_sign`, which sig
 - After a contract change, run `pnpm run build:abi` and commit `app/static/abi/*.json`. Render does not run Node.
 - The server never signs transactions. The chain is the source of truth. `app/indexer.py` applies each event once, keyed by `(tx_hash, log_index)`. To react to a new event, add a handler to `HANDLERS`.
 - Handlers assume chain order. When an invoice or company event arrives after a later event of the same token or wallet, the indexer replays all of that subject's events in chain order (`_rebuild`). Keep handlers idempotent and limited to their own row, so a replay is safe.
+- A handler must do nothing until its prerequisite event is indexed. Company status and financier events act only on a company whose registration is indexed (`_registered_company`); invoice events find their row by `token_id`, which only `InvoiceCreated` sets.
+- Each handler runs in its own savepoint. A failure is stored in `chain_events.error`, and every sync retries failed subjects (`retry_failed`). `/api/stats` and `/api/sync` report the count as `failedEvents`. On Postgres, a transaction-scoped advisory lock serialises indexing across threads and workers.
 - Off-chain rows never override the chain: the on-chain company name wins, UEN uniqueness applies only to verified and suspended companies, and a draft links to a token only when every on-chain term matches.
-- The log scan stops `SYNC_CONFIRMATIONS` (2) blocks below the head. The API tests set it to 0.
+- The log scan stops `SYNC_CONFIRMATIONS` (2) blocks below the head and starts `SYNC_OVERLAP_BLOCKS` (64) below its cursor. The API tests set the confirmations to 0. A page-load sync scans at most `SYNC_BACKGROUND_CHUNKS` ranges of `SYNC_CHUNK_BLOCKS`; the verifier's forced sync scans up to `SYNC_MAX_CHUNKS`.
+- `POST /api/tx` is rate-limited per worker (`TX_RATE_LIMIT_WALLET`, `TX_RATE_LIMIT_IP` per `TX_RATE_WINDOW` seconds) and returns 429 JSON. RPC failures (`RPC_ERRORS` in `app/chain.py`) become 502 JSON, a block that the node does not show yet becomes 202 `pending`, and any other error under `/api/` becomes JSON, never an HTML page.
+- Integer route parameters use the `row_id` and `token_id` converters (`app/__init__.py`), which cap the value at the column range so an oversized id is a 404.
 - `InvoiceRegistry.setMarket` works once. There is no `MARKET_ROLE`. A test that needs a second market must deploy a new registry.
 - Only `POST /api/tx` and `POST /api/sync` write chain data. Both read logs from the node, never from the client.
 - Escape every dynamic string in page scripts with `App.escape` before you put it in `innerHTML`.
-- Amounts: tSGD has 18 decimals. Use `ExactDecimal` (`app/types.py`): `NUMERIC(38, 18)` on Postgres, text on SQLite, which would otherwise store a float. The API returns exact decimal strings.
+- Page scripts never open a wallet window on load. Read contracts with `App.readContracts()`. Call `App.wallet()` only from a user action: it prompts, switches the network and checks that `/api/me` still matches the wallet account.
+- Decide "past due" and compute yields with chain time (`App.chainNow()`), never the browser clock. Show dates and times in Singapore time.
+- Send payments (fund, repay) through `App.sendPayment`: it checks the balance, simulates, shows a review, and only then asks for the approval.
+- Bind each row button to the invoice object it was drawn for, never to an index into an array that a reload can replace.
+- `reportTx` never throws once a transaction is mined. It retries 202, 5xx and 429, then shows a warning.
+- Amounts: tSGD has 18 decimals. Use `ExactDecimal` (`app/types.py`): `NUMERIC(78, 18)` on Postgres, which holds any uint256 wei value, and `VARCHAR(80)` on SQLite, which would otherwise store a float. The API returns exact decimal strings. Columns that hold on-chain strings, such as `companies.name`, are `Text`, because the contracts cap no length.
+- Invoice numbers: the API hashes a canonical form (Unicode NFKC, upper case, then only A-Z and 0-9) and refuses other letters and digits. It stores and shows the typed form, trimmed, upper-cased and with white space collapsed. Use `invoice_number_hash()` wherever the key is computed.
+- Face values run from `MIN_FACE_VALUE` (1 tSGD) to `MAX_FACE_VALUE`, with at most 2 decimals. A new upload never deletes a draft: an identical draft is reused, and the supplier deletes others through the guarded DELETE.
 - Datetimes: use `UTCDateTime` (`app/types.py`), which returns timezone-aware UTC on both databases. SQLite drops time zones without it, and naive and aware datetimes never compare equal.
 - New migrations import `app.types` through `migrations/script.py.mako`. Keep that import.
 - Dates: invoices fall due at 23:59:59 Singapore time (UTC+8) on the due date.
@@ -85,6 +96,8 @@ Ganache has no `personal_sign`; the test wallet maps it to `eth_sign`, which sig
 - The public RPC balances requests across nodes that can lag one another. Read state right after a transaction at the receipt's block (`block_identifier`) with retries, never at "latest".
 - A free Render Postgres database expires 30 days after creation.
 - On Windows, an inline `python -c` or heredoc that writes non-ASCII bytes can fail mid-write and leave the target file empty. Use the editor tools for file edits.
+- In LaTeX files, never edit with `sed` replacements that contain backslashes: GNU sed reads a backslash followed by some letters (for example `a` or `u`) as an escape. Use the editor tools.
+- `pytest.ini` already passes `-q`. Another `-q` hides the summary line; check the exit code.
 
 ## Documentation to keep in step
 

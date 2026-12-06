@@ -64,7 +64,8 @@ flowchart LR
 ```
 
 - **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. If an event arrives after a later event of the same invoice or company, the server replays all events of that invoice or company in chain order.
-- **Transactions sent outside the app.** Each page load calls `POST /api/sync`, at most once every 20 seconds. The sync scans contract logs up to two blocks below the chain head (`SYNC_CONFIRMATIONS`), so a transaction sent from Remix or Etherscan appears after two more blocks. One sync scans at most 100,000 blocks.
+- **Transactions sent outside the app.** Each page load calls `POST /api/sync`, at most once every 20 seconds. The sync scans contract logs up to two blocks below the chain head (`SYNC_CONFIRMATIONS`), so a transaction sent from Remix or Etherscan appears after two more blocks. Each scan starts 64 blocks below the last scanned block, so it also catches events that a short reorganisation moved. A page-load sync scans at most 10,000 blocks. The verifier's "Sync events now" scans up to 100,000 blocks.
+- **Failed events.** If the server cannot apply an event, it stores the error with the event and retries at every sync. `GET /api/stats` reports the count as `failedEvents`, and the verifier page warns when it is above zero.
 - **Off-chain data.** Invoice numbers, documents and descriptions stay in the database. Only their keccak256 hashes go on-chain. The invoice page recomputes the document hash in the browser and compares it with the registry.
 - **Wallet sign-in.** The API uses a Sign-In with Ethereum style message (EIP-4361). The server checks that the signature recovers to the claimed address. A signature costs no gas.
 - **Impact figures.** `GET /api/stats` computes platform figures from the indexed data: financed volume, average discount, time to confirm and to fund, repayment rate and blocked duplicate attempts. The supplier page records each duplicate rejection once per supplier, kind and existing invoice.
@@ -86,7 +87,7 @@ flowchart LR
 | `/api/config`, `/api/stats` | Chain configuration and platform figures |
 | `/api/tx`, `/api/sync` | The only routes that write chain data |
 
-A draft is an invoice that the supplier uploaded but did not yet register on-chain. A new upload with the same supplier, buyer and invoice number replaces an older draft. The draft links to its token when the `InvoiceCreated` event matches every term.
+A draft is an invoice that the supplier uploaded but did not yet register on-chain. An upload with the same terms reuses the existing draft. A new upload never deletes a draft, because its registration may still be in flight; the supplier deletes old drafts from the supplier page. A draft links to its token when the `InvoiceCreated` event matches every term.
 
 ### Smart contracts
 
@@ -113,9 +114,10 @@ Sepolia deployment (`deployments/sepolia.json`):
 | Platform fee | 0.5% on Sepolia. The contract caps it at 5%. |
 | Grace period before default | 1 day on Sepolia. The contract caps it at 30 days. |
 | Invoice tenor | Up to 365 days on-chain. The API accepts due dates up to 364 days ahead. |
-| Face value | Up to 1,000,000,000 tSGD, with at most 2 decimals |
+| Face value | From 1.00 to 1,000,000,000 tSGD, with at most 2 decimals |
 | Document | PDF, PNG or JPEG, up to 2 MB |
-| Invoice number | The API converts it to upper case and collapses white space before it hashes it. `inv-001` and `INV-001` give the same key. |
+| Invoice number | The API hashes a canonical form: upper case, letters A-Z and digits 0-9 only, every separator removed. `inv-2026-003`, `INV 2026 003` and `INV2026003` give the same key. The API refuses other letters and digits, for example look-alike Cyrillic letters. The page shows the number as typed, in upper case. |
+| Transaction reports | `POST /api/tx` accepts 60 reports per wallet per minute on each server worker |
 
 ### Security measures
 
@@ -130,6 +132,7 @@ Sepolia deployment (`deployments/sepolia.json`):
 - State changes happen before token transfers, and the funding and repayment functions use `nonReentrant`.
 - The API checks file signatures on uploads, blocks cross-site writes, sends `nosniff`, and forbids framing by other sites (`X-Frame-Options: SAMEORIGIN`). The session cookie is `HttpOnly`, `SameSite=Lax` and, outside debug mode, `Secure`.
 - The pages load web3.js and Pico CSS from jsDelivr with Subresource Integrity (SRI) hashes, so a changed file does not run.
+- The pages simulate each transaction before the wallet prompt. A payment (fund or repay) is checked and reviewed before the tSGD approval, so a payment that would fail costs no approval gas.
 
 ### Trust assumptions
 
@@ -156,6 +159,7 @@ docs/                   Project brief and deployment guide
 docs/demo/              Sample invoice PDFs for demonstrations
 report/                 Project report (LaTeX)
 render.yaml             Render Blueprint
+.github/workflows/      CI: contract tests, ABI check, API tests and migrations
 wsgi.py                 App entry point
 ```
 
@@ -205,6 +209,8 @@ To drive the pages without MetaMask, use the debug-only test wallet on a local c
 
 After a contract change, run `pnpm run build:abi` and commit the new files in `app/static/abi`.
 
+GitHub Actions runs both suites on every push to `main` and on every pull request. It also rebuilds the ABIs and fails if they differ from the committed files, and it applies the migrations to an empty database.
+
 ## Deployment
 
 See [docs/deployment.md](docs/deployment.md) for the Sepolia deployment (with `scripts/deploy.py` or by hand in Remix) and the Render Blueprint.
@@ -213,8 +219,9 @@ See [docs/deployment.md](docs/deployment.md) for the Sepolia deployment (with `s
 
 - tSGD is a test token. A production system would settle in a regulated stablecoin or through a bank.
 - The verifier is one trusted role. A production system would check UENs against the ACRA register.
-- Invoice amounts, parties and due dates are public on-chain. Only the invoice number and document are hidden behind hashes.
-- The server accepts a reported transaction as soon as it is mined. If a chain reorganisation drops that transaction, the database keeps it. The log scan avoids this only for the two newest blocks.
+- Invoice amounts, parties, company names and due dates are public on-chain. The invoice number and the document go on-chain only as hashes. The number hash is not salted, so a guessable number such as `INV0042` can be found by trial. The design is pseudonymous, not private.
+- The server accepts a reported transaction as soon as it is mined. If a chain reorganisation drops that transaction, the database keeps it. The scan overlap adds events that a reorganisation moved, but it does not remove events of dropped blocks.
+- A company name that is not valid UTF-8 stops the log scan at that block, because web3.py cannot decode the event. Only the verifier can register a name.
 - The contract tests cannot move time forward, so they do not cover a successful `markDefault` or a repayment after default. The UI test on a local chain with a zero grace period covers both.
 - A free Render Postgres database expires 30 days after creation.
 

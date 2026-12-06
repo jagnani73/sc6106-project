@@ -28,6 +28,8 @@ The deployment of 2026-12-06 used 34,412,709 gas in total (see `gasUsed` in `dep
    .venv/Scripts/python scripts/deploy.py --broadcast
    ```
    The script refuses to send if the max fee is above 50 gwei (change it with `--max-fee-gwei`). The deployer receives the platform fees unless you pass `--treasury`.
+
+   The script signs each step, writes it to `deployments/sepolia.progress.json`, and only then sends it. If the run stops part-way, run the same command again. It waits for the recorded steps, sends a recorded step again only if no node knows it, and never signs a recorded step twice. A resumed step keeps its recorded fee. If fees have risen above it, wait for them to fall. The progress file holds signed transactions, is git-ignored, and is deleted when the deployment file is written.
 5. Commit `deployments/sepolia.json`, then go to section 3.
 
 ## 1B. Deploy the contracts with Remix
@@ -70,7 +72,7 @@ The script (section 1A) writes the deployment file itself. After a Remix deploym
    ```bash
    .venv/Scripts/python scripts/deploy.py --record TOKEN_TX REGISTRY_TX MARKET_TX SETMARKET_TX
    ```
-   The command stops unless `setMarket` linked the registry to the market.
+   The command stops unless `setMarket` linked the registry to the market. It also compares each contract's creation code with the build artifacts, without solc's trailing metadata. A Remix deployment therefore passes only if it used the same source, compiler 0.8.28 and the optimizer at 200 runs.
 3. Commit `deployments/sepolia.json`. The app reads it at start-up.
 
 ## 3. Deploy the app to Render
@@ -79,7 +81,7 @@ The script (section 1A) writes the deployment file itself. After a Remix deploym
 
 1. In the Render dashboard, select **New > Blueprint**, and connect the GitHub repository. Render reads `render.yaml`.
 2. When Render asks for `ADMIN_WALLETS`, enter the deployer wallet address. Separate more than one address with commas.
-3. Deploy. The start command applies the database migrations, then starts gunicorn.
+3. Deploy. The start command applies the database migrations, then starts gunicorn with 2 workers of 4 threads each.
 4. Open the app and sign in with the admin wallet. On the verifier page, check that every deployment check shows "yes".
 5. Click "Sync events now" to index the transactions sent before the app existed. One sync scans at most 100,000 blocks. Click again until the message says that the index is up to date.
 6. Optional: set the token metadata URL, so wallets can show invoice tokens. The app has no button for this. In Remix, load `InvoiceRegistry` with "At Address" and the deployer account. Call `setBaseURI` with `https://<your-render-host>/api/tokens/`.
