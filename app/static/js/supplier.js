@@ -67,7 +67,8 @@ App.start(async () => {
     const discount = ((face - ask) / face) * 100;
     const apr = ((face - ask) / ask) * (365 / daysToDue(listing)) * 100;
     const fee = (ask * listingFeeBps) / 10000;
-    out.textContent = `Discount ${discount.toFixed(2)}%. A financier earns ${apr.toFixed(2)}% a year if the buyer pays on time. `
+    const aprText = apr > 1000 ? 'over 1,000%' : `${apr.toFixed(2)}%`;
+    out.textContent = `Discount ${discount.toFixed(2)}%. A financier earns ${aprText} a year if the buyer pays on time. `
       + `Platform fee ${(listingFeeBps / 100).toFixed(2)}% (${App.money(fee)}). You receive ${App.money(ask - fee)} when it is funded.`;
   }
 

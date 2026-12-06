@@ -87,15 +87,21 @@ const App = (() => {
     return Boolean(provider());
   }
 
-  // `preferred`: the account to act as. Defaults to the signed-in wallet, so the app keeps using it even when
-  // MetaMask has several accounts connected to this site.
+  // `preferred`: the account to act as (used at sign-in). Once signed in, the app acts only as the signed-in
+  // wallet: if the wallet no longer offers that account, it refuses, so nothing is ever sent from another
+  // account (for example a supplier's invoice registered by whichever account MetaMask has selected).
   async function connect(preferred) {
     if (!state.config.configured) throw new Error('The contracts are not deployed yet.');
     if (!hasWallet()) throw new Error('MetaMask is not installed. Install it from metamask.io, then reload this page.');
     state.web3 = state.web3 || new Web3(provider());
     const accounts = (await provider().request({ method: 'eth_requestAccounts' })).map((a) => a.toLowerCase());
-    const want = preferred || (state.me && state.me.wallet);
-    state.account = want && accounts.includes(want) ? want : accounts[0];
+    const signedIn = state.me && state.me.wallet;
+    if (signedIn && !accounts.includes(signedIn)) {
+      state.account = null;
+      throw new Error(`Your wallet is on a different account from the one you signed in with (${short(signedIn)}). `
+        + 'Switch back to that account, or sign out and sign in again.');
+    }
+    state.account = signedIn || (preferred && accounts.includes(preferred) ? preferred : accounts[0]);
     await ensureChain();
     const c = state.config.contracts;
     state.contracts.token = new state.web3.eth.Contract(state.abis.TestSGD, c.TestSGD);
@@ -189,7 +195,7 @@ const App = (() => {
   // Simulates the call first so a revert shows a clear reason before the wallet opens. Sets the gas limit
   // itself (estimate + 20%), because a wallet or node that does not estimate falls back to a small default.
   async function send(label, method) {
-    const from = state.account || (await connect());
+    const from = await connect(); // re-checked on every send: refuses if the wallet left the signed-in account
     let gas;
     try {
       await method.call({ from });
@@ -296,7 +302,9 @@ const App = (() => {
     el.innerHTML = escape(message) + (txHash ? ` ${txLink(txHash, 'View transaction')}` : '');
     el.title = 'Click to dismiss';
     el.onclick = (ev) => { if (ev.target.tagName !== 'A') el.remove(); };
-    const dialog = document.querySelector('dialog[open] article');
+    // Only errors go inside an open dialog (it stays open after an error). Progress and success messages stay
+    // in the corner, because the dialog closes on success and would take them with it.
+    const dialog = kind === 'error' ? document.querySelector('dialog[open] article') : null;
     if (dialog) el.classList.add('in-dialog');
     (dialog || document.getElementById('toasts')).appendChild(el);
     setTimeout(() => el.remove(), kind === 'error' ? 9000 : 5000);
@@ -365,10 +373,7 @@ const App = (() => {
     });
     if (hasWallet() && state.config.configured) {
       try {
-        await connect();
-        if (state.account !== state.me.wallet) {
-          banner(`You signed in as ${short(state.me.wallet)}, but your wallet has not connected that account to this site. Click "Sign out", then sign in again and pick the account in your wallet.`, true);
-        }
+        await connect(); // throws with a clear message if the wallet is on another account
         await refreshBalance();
       } catch (err) {
         banner(escape(err.message), true);
@@ -401,12 +406,10 @@ const App = (() => {
       }
       await renderWallet();
       if (hasWallet()) {
-        provider().on?.('accountsChanged', (accounts) => {
-          if (state.signingIn) return;
-          // Keep the page if the signed-in wallet is still connected: the app keeps acting as that wallet.
-          const connected = (accounts || []).map((a) => a.toLowerCase());
-          if (state.me && connected.includes(state.me.wallet)) return;
-          window.location.reload();
+        // Reload on account changes, so the page shows (or clears) the wrong-account warning. Not during sign-in:
+        // MetaMask's account picker emits this event in the middle of it.
+        provider().on?.('accountsChanged', () => {
+          if (!state.signingIn) window.location.reload();
         });
         provider().on?.('chainChanged', () => window.location.reload());
       }

@@ -3,6 +3,7 @@ App.start(async () => {
   const root = document.getElementById('admin');
   const { me, config } = App.state;
   const e = App.escape;
+  root.hidden = false; // the skeleton stays hidden until the access check below has run
   if (!me || !me.isAdmin) {
     root.innerHTML = me
       ? '<article>Only the platform verifier can open this page. Sign out and sign in with the verifier wallet.</article>'
@@ -55,7 +56,10 @@ App.start(async () => {
     const syncBtn = document.getElementById('force-sync');
     syncBtn.onclick = () => App.action(syncBtn, async () => {
       const r = await App.api('/sync', { method: 'POST', body: { force: true } });
-      App.toast(`Synced to block ${r.lastBlock}. ${r.applied} new ${r.applied === 1 ? 'event' : 'events'}.`, 'ok');
+      // The scan stays a few blocks below the head; transactions sent from this app are indexed at once anyway.
+      const gap = r.latestBlock - r.lastBlock;
+      App.toast(`Synced to block ${r.lastBlock}. ${r.applied} new ${r.applied === 1 ? 'event' : 'events'}.`
+        + (gap > 0 ? ` The newest ${gap} ${gap === 1 ? 'block waits' : 'blocks wait'} for confirmations.` : ''), 'ok');
       await loadAll();
     });
   }
@@ -67,12 +71,12 @@ App.start(async () => {
     const el = document.getElementById('settings');
     el.innerHTML = `
       <form id="fee-form" class="grid">
-        <label>Platform fee for new listings (basis points, 500 at most) <input name="fee" type="number" min="0" max="500" value="${Number(feeBps)}"></label>
+        <label>Platform fee for new listings (basis points, 500 at most) <input name="fee" type="text" inputmode="numeric" value="${Number(feeBps)}"></label>
         <label>Treasury wallet <input name="treasury" value="${e(treasury)}"></label>
         <label>&nbsp;<button type="submit">Update fee</button></label>
       </form>
       <form id="grace-form" class="grid">
-        <label>Grace period before default, for new listings (hours, 720 at most) <input name="hours" type="number" min="0" max="720" step="0.25" value="${Number(grace) / 3600}"></label>
+        <label>Grace period before default, for new listings (hours, 720 at most) <input name="hours" type="text" inputmode="decimal" value="${Number(grace) / 3600}"></label>
         <label>&nbsp;<button type="submit">Update grace period</button></label>
         <label>Market is ${paused ? '<strong>paused</strong>' : 'open'}
           <button type="button" id="pause-btn" class="${paused ? '' : 'secondary'}">${paused ? 'Unpause' : 'Pause new listings and funding'}</button></label>

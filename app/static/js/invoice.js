@@ -16,18 +16,25 @@ App.start(async () => {
 
   const amount = (wei) => App.money(App.fromWei(wei));
   const when = (ts) => App.dateTime(new Date(Number(ts) * 1000).toISOString());
+  // Name the invoice's parties in the timeline; other addresses stay as short links.
+  const names = {};
+  [inv.supplier, inv.buyer, inv.financier].forEach((p) => { if (p && p.name) names[p.wallet] = p.name; });
+  const who = (address) => {
+    const key = String(address || '').toLowerCase();
+    return names[key] ? `${e(names[key])} (${App.addressLink(key)})` : App.addressLink(key);
+  };
   const describe = (ev) => {
     const a = ev.args;
     switch (ev.name) {
       case 'InvoiceCreated': return `Registered for ${amount(a.faceValue)}, due ${when(a.dueDate)}.`;
       case 'InvoiceStatusChanged': return `Status changed to <strong>${e(['none', 'pending', 'confirmed', 'rejected', 'cancelled', 'listed', 'funded', 'repaid', 'defaulted'][a.to])}</strong>.`;
       case 'Transfer': return a.from === '0x0000000000000000000000000000000000000000'
-        ? `Token minted to ${App.addressLink(a.to)}.` : `Token moved from ${App.addressLink(a.from)} to ${App.addressLink(a.to)}.`;
+        ? `Token minted to ${who(a.to)}.` : `Token moved from ${who(a.from)} to ${who(a.to)}.`;
       case 'InvoiceListed': return `Listed at an ask price of ${amount(a.askPrice)}.`;
       case 'InvoiceDelisted': return 'Withdrawn from the market.';
-      case 'InvoiceFunded': return `Funded by ${App.addressLink(a.financier)} for ${amount(a.price)} (platform fee ${amount(a.fee)}).`;
-      case 'InvoiceRepaid': return `Repaid ${amount(a.amount)} to ${App.addressLink(a.holder)}${a.late ? ' after the due date' : ''}.`;
-      case 'InvoiceDefaulted': return `Declared in default by ${App.addressLink(a.holder)}.`;
+      case 'InvoiceFunded': return `Funded by ${who(a.financier)} for ${amount(a.price)} (platform fee ${amount(a.fee)}).`;
+      case 'InvoiceRepaid': return `Repaid ${amount(a.amount)} to ${who(a.holder)}${a.late ? ' after the due date' : ''}.`;
+      case 'InvoiceDefaulted': return `Declared in default by ${who(a.holder)}.`;
       default: return e(ev.name);
     }
   };

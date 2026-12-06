@@ -78,11 +78,13 @@ table.data td, table.data th { vertical-align: middle; }
 }
 .toast.in-dialog { margin-top: 0.75rem; box-shadow: none; }
 .form-error { color: var(--bad); font-size: 0.9rem; min-height: 1.2em; margin: 0.25rem 0 0.75rem; }
-#list-preview { min-height: 3.2em; }
+#list-preview { min-height: 4.8em; }
+dialog footer.actions { justify-content: flex-end; }
+dialog footer.actions button { width: auto; margin: 0; }
 .section-actions { margin-bottom: 1.5rem; }
 .toast.ok { background: var(--ok); }
 .toast.error { background: var(--bad); }
-.toast a { color: #fff; text-decoration: underline; }
+.toast a { color: #fff; text-decoration: underline; white-space: nowrap; }
 
 dialog article { max-width: 36rem; }
 .inline-form { display: flex; gap: 0.5rem; align-items: center; }

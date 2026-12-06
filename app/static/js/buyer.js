@@ -25,7 +25,7 @@ App.start(async () => {
       } else if (kind === 'reject') {
         const ok = await App.confirmAction(
           `Reject invoice ${inv.invoiceNumber || `#${inv.tokenId}`} from ${inv.supplier.name || 'this supplier'}? `
-          + 'It cannot be financed, and the supplier must register a corrected invoice. Tell the supplier why.',
+          + 'It cannot be financed. The supplier sees it as rejected and must register a corrected invoice.',
           'Reject invoice',
         );
         if (!ok) return;
