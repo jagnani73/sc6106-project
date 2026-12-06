@@ -17,14 +17,14 @@ Table~\ref{tab:scenarios} evaluates the design against fraud and failure scenari
   \footnotesize
   \caption{Scenario results. All listed tests pass.}
   \label{tab:scenarios}
-  \begin{tabularx}{\linewidth}{@{}p{0.5cm}Xp{2.2cm}p{4.3cm}@{}}
+  \begin{tabularx}{\linewidth}{@{}p{0.5cm}p{4.9cm}p{2.4cm}>{\raggedright\arraybackslash}X@{}}
     \toprule
     \textbf{No.} & \textbf{Scenario} & \textbf{Result} & \textbf{Evidence (tests)} \\
     \midrule
     S1 & Honest lifecycle: register, confirm, list, fund, repay & Completed; payments correct & \code{fundsInvoiceAndPaysSupplier}, API full lifecycle \\
     S2 & Same supplier, buyer and invoice number again & Rejected & \code{blocksDuplicateInvoiceNumber} \\
     S3 & Same document under a new invoice number & Rejected & \code{blocksDuplicateDocument} \\
-    S4 & Invoice number with other letter case or spaces & Rejected (normalised) & API number normalisation \\
+    S4 & Same invoice number with other letter case, spaces or separators & Rejected (canonical form) & API normalisation and separator tests \\
     S5 & New number and new document for the same goods & Accepted by registry; cannot be listed unless the buyer confirms & \code{unconfirmedInvoiceCannotBeListed}, \code{rejectionFreesTheKey} \\
     S6 & A rival registers a supplier's document first & No effect on the supplier & \code{documentKeysArePerSupplier} \\
     S7 & Supplier or buyer funds its own invoice & Rejected & \code{buyerCannotFundOwnDebt} \\

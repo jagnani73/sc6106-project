@@ -23,6 +23,7 @@ The analysis uses the STRIDE categories, as a published threat analysis of block
     Repudiation & A buyer denies that it accepted a debt & The buyer's confirmation is a signed transaction from its verified wallet \\
     Information disclosure & A competitor reads invoice documents & Documents stay off-chain; the API serves them only to the parties and, for listed invoices, to verified financiers \\
     Denial of service & A pause or a suspension blocks repayment & Repayment ignores the pause and the buyer's suspension \\
+     & A client floods the server with transaction reports & Rate limit per wallet and per network address \\
     Elevation of privilege & A supplier or buyer funds its own invoice & \code{fundInvoice} reverts with \code{SelfDealing} \\
      & A non-financier or suspended company funds or lists & Role and status checks on every call \\
      & Reentrancy through a token callback & Checks-effects-interactions and \code{nonReentrant} \\
