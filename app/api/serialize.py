@@ -24,7 +24,7 @@ def amount(value: Decimal | None) -> str | None:
 
 
 def company_json(c: Company, full: bool = False) -> dict:
-    data = {"wallet": c.wallet, "name": c.name, "status": c.status}
+    data = {"wallet": c.wallet, "name": c.name, "status": c.status, "financier": c.financier}
     if full:
         data.update({
             "id": c.id, "uen": c.uen, "uenHash": c.uen_hash, "email": c.email, "reviewNote": c.review_note,

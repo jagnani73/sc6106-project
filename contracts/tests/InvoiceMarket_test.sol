@@ -80,6 +80,16 @@ contract InvoiceMarketTest is Fixture {
         }
     }
 
+    /// @dev Verifies the outsider as an ordinary company: verified, but not a financier.
+    function nonFinancierCannotFund() public {
+        registry.registerCompany(address(outsider), keccak256("201500321C"), "Other Trading Pte Ltd", false);
+        try outsider.fund(1, ASK) {
+            Assert.ok(false, "a company without the financier role funded");
+        } catch (bytes memory data) {
+            Assert.equal(_sel(data), bytes32(InvoiceMarket.NotFinancier.selector), "wrong revert");
+        }
+    }
+
     function respectsMaxPrice() public {
         try financier.fund(1, ASK - 1) {
             Assert.ok(false, "paid more than maxPrice");

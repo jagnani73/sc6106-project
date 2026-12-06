@@ -28,7 +28,7 @@ contract InvoiceRegistryTest is Fixture {
     }
 
     function rejectsSecondWalletForSameUen() public {
-        try registry.registerCompany(address(outsider), SUPPLIER_UEN, "Impostor Pte Ltd") {
+        try registry.registerCompany(address(outsider), SUPPLIER_UEN, "Impostor Pte Ltd", false) {
             Assert.ok(false, "a UEN must map to one wallet");
         } catch (bytes memory data) {
             Assert.equal(_sel(data), bytes32(InvoiceRegistry.AlreadyRegistered.selector), "wrong revert");
@@ -36,7 +36,7 @@ contract InvoiceRegistryTest is Fixture {
     }
 
     function onlyVerifierCanRegister() public {
-        try outsider.registerCompany(address(outsider), keccak256("199900000Z"), "Self Verified Pte Ltd") {
+        try outsider.registerCompany(address(outsider), keccak256("199900000Z"), "Self Verified Pte Ltd", true) {
             Assert.ok(false, "a non-verifier registered a company");
         } catch (bytes memory data) {
             Assert.equal(_sel(data), bytes32(IAccessControl.AccessControlUnauthorizedAccount.selector), "wrong revert");
@@ -200,10 +200,26 @@ contract InvoiceRegistryTest is Fixture {
         registry.setCompanyActive(address(supplier), true);
     }
 
+    function financierFlagFollowsRegistrationAndVerifier() public {
+        Assert.ok(registry.isFinancier(address(financier)), "financier should be able to fund");
+        Assert.ok(!registry.isFinancier(address(supplier)), "supplier is not a financier");
+        try outsider.setFinancierOf(address(supplier), true) {
+            Assert.ok(false, "a non-verifier granted the financier role");
+        } catch (bytes memory data) {
+            Assert.equal(_sel(data), bytes32(IAccessControl.AccessControlUnauthorizedAccount.selector), "wrong revert");
+        }
+        registry.setFinancier(address(supplier), true);
+        Assert.ok(registry.isFinancier(address(supplier)), "verifier could not grant the role");
+        registry.setFinancier(address(supplier), false);
+        registry.setCompanyActive(address(financier), false);
+        Assert.ok(!registry.isFinancier(address(financier)), "a suspended financier must not fund");
+        registry.setCompanyActive(address(financier), true);
+    }
+
     /// @dev Runs last: it verifies the outsider. Document keys are per supplier, so another company that
     ///      registers the same document hash first cannot block the real supplier.
     function documentKeysArePerSupplier() public {
-        registry.registerCompany(address(outsider), keccak256("201500321C"), "Other Trading Pte Ltd");
+        registry.registerCompany(address(outsider), keccak256("201500321C"), "Other Trading Pte Ltd", false);
         outsider.createInvoice(
             address(buyer), _numberHash("OTHER-1"), FACE, uint64(block.timestamp + 30 days), keccak256("doc-shared")
         );

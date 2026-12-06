@@ -54,6 +54,7 @@ def apply_company():
         company = Company(wallet=wallet)
         db.session.add(company)
     company.name, company.uen, company.uen_hash, company.email = name, uen, uen_hash(uen), email
+    company.financier = body.get("financier") is True  # a request; the verifier decides on-chain
     company.status, company.review_note = "pending", None
     db.session.commit()
     return jsonify(company_json(company, full=True)), 201

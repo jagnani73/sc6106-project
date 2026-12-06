@@ -49,6 +49,7 @@ def _company_registered(e: DecodedEvent) -> None:
         company.uen_hash = uen_hash
         company.uen = None  # the verifier registered a different UEN than the application gave
     company.name = e.args["name"]
+    company.financier = bool(e.args["financier"])
     company.status = "verified"
     company.verified_at = e.block_time
     company.verify_tx = e.tx_hash
@@ -59,6 +60,12 @@ def _company_status_changed(e: DecodedEvent) -> None:
     company = db.session.execute(db.select(Company).filter_by(wallet=e.args["wallet"])).scalar_one_or_none()
     if company:
         company.status = "verified" if e.args["active"] else "suspended"
+
+
+def _company_financier_changed(e: DecodedEvent) -> None:
+    company = db.session.execute(db.select(Company).filter_by(wallet=e.args["wallet"])).scalar_one_or_none()
+    if company:
+        company.financier = bool(e.args["financier"])
 
 
 def _invoice_created(e: DecodedEvent) -> None:
@@ -133,6 +140,7 @@ def _invoice_repaid(e: DecodedEvent) -> None:
 HANDLERS = {
     "CompanyRegistered": _company_registered,
     "CompanyStatusChanged": _company_status_changed,
+    "CompanyFinancierChanged": _company_financier_changed,
     "InvoiceCreated": _invoice_created,
     "InvoiceStatusChanged": _invoice_status_changed,
     "InvoiceListed": _invoice_listed,

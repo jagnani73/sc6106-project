@@ -58,6 +58,7 @@ contract InvoiceMarket is AccessControl, Pausable, ReentrancyGuard {
     error NotBuyer();
     error NotHolder();
     error NotActiveCompany(address account);
+    error NotFinancier(address account);
     error SelfDealing();
     error InvalidPrice();
     error PriceAboveMax(uint256 price, uint256 maxPrice);
@@ -114,6 +115,7 @@ contract InvoiceMarket is AccessControl, Pausable, ReentrancyGuard {
         Listing storage listing = listings[tokenId];
         if (msg.sender == inv.supplier || msg.sender == inv.buyer) revert SelfDealing();
         if (!registry.isActiveCompany(msg.sender)) revert NotActiveCompany(msg.sender);
+        if (!registry.isFinancier(msg.sender)) revert NotFinancier(msg.sender);
         if (!registry.isActiveCompany(inv.supplier)) revert NotActiveCompany(inv.supplier);
         if (!registry.isActiveCompany(inv.buyer)) revert NotActiveCompany(inv.buyer);
         if (inv.dueDate <= block.timestamp) revert InvoiceMatured();

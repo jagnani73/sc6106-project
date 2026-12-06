@@ -1,6 +1,6 @@
 from eth_account import Account
 
-from tests.conftest import ADMIN, sign_in, tx, uen_hash, verify_company
+from tests.conftest import ADMIN, registered_args, sign_in, tx, uen_hash, verify_company
 
 
 def apply(client, name="Acme Components Pte Ltd", uen="201912345A", email="ops@acme.example"):
@@ -52,7 +52,7 @@ def test_registration_rejects_rival_applications_without_stalling(client, chain,
     owner = Account.create().address.lower()
     sign_in(client, Account.create())
     h = tx()
-    args = {"wallet": owner, "uenHash": uen_hash("201912345A"), "name": "Acme Components Pte Ltd"}
+    args = registered_args(owner, "Acme Components Pte Ltd", "201912345A")
     chain.mine(h, chain.event("CompanyRegistered", args, h))
     assert client.post("/api/tx", json={"txHash": h}).get_json()["applied"] == 1
 
@@ -70,8 +70,8 @@ def test_on_chain_name_replaces_the_application_name(client, chain):
     sign_in(client, account)
     apply(client, name="Bank Of Somewhere Pte Ltd")  # renamed after the verifier read the application
     h = tx()
-    chain.mine(h, chain.event("CompanyRegistered", {
-        "wallet": account.address.lower(), "uenHash": uen_hash("201912345A"), "name": "Acme Components Pte Ltd"}, h))
+    chain.mine(h, chain.event("CompanyRegistered",
+                              registered_args(account.address.lower(), "Acme Components Pte Ltd", "201912345A"), h))
     client.post("/api/tx", json={"txHash": h})
     assert client.get("/api/me").get_json()["company"]["name"] == "Acme Components Pte Ltd"
 
@@ -81,8 +81,8 @@ def test_company_registered_event_verifies_and_is_idempotent(client, chain):
     sign_in(client, account)
     apply(client)
     h = tx()
-    chain.mine(h, chain.event("CompanyRegistered", {
-        "wallet": account.address.lower(), "uenHash": uen_hash("201912345A"), "name": "Acme Components Pte Ltd"}, h))
+    chain.mine(h, chain.event("CompanyRegistered",
+                              registered_args(account.address.lower(), "Acme Components Pte Ltd", "201912345A"), h))
 
     first = client.post("/api/tx", json={"txHash": h}).get_json()
     second = client.post("/api/tx", json={"txHash": h}).get_json()

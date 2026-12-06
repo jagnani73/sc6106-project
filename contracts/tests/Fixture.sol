@@ -38,9 +38,9 @@ abstract contract Fixture {
         financier = new Actor(registry, market, token);
         outsider = new Actor(registry, market, token);
 
-        registry.registerCompany(address(supplier), SUPPLIER_UEN, "Acme Components Pte Ltd");
-        registry.registerCompany(address(buyer), BUYER_UEN, "Global Retail Pte Ltd");
-        registry.registerCompany(address(financier), FINANCIER_UEN, "Lion City Capital Pte Ltd");
+        registry.registerCompany(address(supplier), SUPPLIER_UEN, "Acme Components Pte Ltd", false);
+        registry.registerCompany(address(buyer), BUYER_UEN, "Global Retail Pte Ltd", false);
+        registry.registerCompany(address(financier), FINANCIER_UEN, "Lion City Capital Pte Ltd", true);
     }
 
     function _numberHash(string memory invoiceNumber) internal pure returns (bytes32) {

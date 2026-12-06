@@ -31,6 +31,7 @@ contract InvoiceRegistry is ERC721, AccessControl {
         bytes32 uenHash;
         string name;
         bool active;
+        bool financier; // may fund invoices, for example a bank or a licensed lender
     }
 
     struct Invoice {
@@ -59,8 +60,9 @@ contract InvoiceRegistry is ERC721, AccessControl {
     string private _baseTokenURI;
 
     event MarketSet(address indexed market);
-    event CompanyRegistered(address indexed wallet, bytes32 indexed uenHash, string name);
+    event CompanyRegistered(address indexed wallet, bytes32 indexed uenHash, string name, bool financier);
     event CompanyStatusChanged(address indexed wallet, bool active);
+    event CompanyFinancierChanged(address indexed wallet, bool financier);
     event InvoiceCreated(
         uint256 indexed tokenId,
         address indexed supplier,
@@ -106,7 +108,8 @@ contract InvoiceRegistry is ERC721, AccessControl {
     // ---------------------------------------------------------------- companies
 
     /// @notice Links a wallet to a verified company. One wallet per UEN, one UEN per wallet.
-    function registerCompany(address wallet, bytes32 uenHash, string calldata name)
+    /// @param financier True if the company may fund invoices.
+    function registerCompany(address wallet, bytes32 uenHash, string calldata name, bool financier)
         external
         onlyRole(VERIFIER_ROLE)
     {
@@ -114,9 +117,9 @@ contract InvoiceRegistry is ERC721, AccessControl {
         if (_companies[wallet].uenHash != bytes32(0) || walletOfUen[uenHash] != address(0)) {
             revert AlreadyRegistered();
         }
-        _companies[wallet] = Company({uenHash: uenHash, name: name, active: true});
+        _companies[wallet] = Company({uenHash: uenHash, name: name, active: true, financier: financier});
         walletOfUen[uenHash] = wallet;
-        emit CompanyRegistered(wallet, uenHash, name);
+        emit CompanyRegistered(wallet, uenHash, name, financier);
     }
 
     /// @notice Suspends or restores a registered company.
@@ -126,12 +129,25 @@ contract InvoiceRegistry is ERC721, AccessControl {
         emit CompanyStatusChanged(wallet, active);
     }
 
+    /// @notice Grants or removes a registered company's right to fund invoices.
+    function setFinancier(address wallet, bool financier) external onlyRole(VERIFIER_ROLE) {
+        if (_companies[wallet].uenHash == bytes32(0)) revert NotActiveCompany(wallet);
+        _companies[wallet].financier = financier;
+        emit CompanyFinancierChanged(wallet, financier);
+    }
+
     function getCompany(address wallet) external view returns (Company memory) {
         return _companies[wallet];
     }
 
     function isActiveCompany(address wallet) public view returns (bool) {
         return _companies[wallet].active;
+    }
+
+    /// @notice True for an active company that may fund invoices.
+    function isFinancier(address wallet) external view returns (bool) {
+        Company storage company = _companies[wallet];
+        return company.active && company.financier;
     }
 
     // ---------------------------------------------------------------- invoices

@@ -93,6 +93,17 @@
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "account",
+        "type": "address"
+      }
+    ],
+    "name": "NotFinancier",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "NotHolder",
     "type": "error"

@@ -122,8 +122,9 @@ App.start(async () => {
     const claims = {};
     pending.forEach((c) => { claims[c.uenHash] = (claims[c.uenHash] || 0) + 1; });
     const pendingRows = document.getElementById('pending-rows');
+    const role = (c) => (c.financier ? '<span class="badge listed">financier</span>' : '<span class="badge">business</span>');
     pendingRows.innerHTML = pending.length ? pending.map((c, i) => `<tr>
-        <td>${e(c.name)}</td>
+        <td>${e(c.name)}<br>${role(c)} <small class="muted">requested</small></td>
         <td class="mono">${e(c.uen)}${claims[c.uenHash] > 1 ? '<br><span class="badge rejected">claimed by several wallets</span>' : ''}</td>
         <td>${e(c.email)}</td>
         <td>${App.addressLink(c.wallet)}</td><td>${App.date(c.appliedAt)}</td>
@@ -140,7 +141,7 @@ App.start(async () => {
           return;
         }
         App.action(b, async () => {
-          await App.send('Verify company', registry.methods.registerCompany(c.wallet, c.uenHash, c.name));
+          await App.send('Verify company', registry.methods.registerCompany(c.wallet, c.uenHash, c.name, c.financier));
           await loadCompanies();
         });
       };
@@ -148,14 +149,22 @@ App.start(async () => {
 
     const companyRows = document.getElementById('company-rows');
     companyRows.innerHTML = others.length ? others.map((c, i) => `<tr>
-        <td>${e(c.name)}</td><td class="mono">${e(c.uen || '–')}</td><td>${App.addressLink(c.wallet)}</td><td>${App.badge(c.status)}</td>
-        <td><button class="secondary outline" data-i="${i}">${c.status === 'verified' ? 'Suspend' : 'Restore'}</button></td></tr>`).join('')
+        <td>${e(c.name)}<br>${role(c)}</td><td class="mono">${e(c.uen || '–')}</td><td>${App.addressLink(c.wallet)}</td><td>${App.badge(c.status)}</td>
+        <td><div class="actions">
+          <button class="secondary outline" data-i="${i}" data-kind="status">${c.status === 'verified' ? 'Suspend' : 'Restore'}</button>
+          <button class="secondary outline" data-i="${i}" data-kind="role">${c.financier ? 'Remove financier role' : 'Make financier'}</button>
+        </div></td></tr>`).join('')
       : '<tr><td colspan="5" class="empty">No verified companies yet.</td></tr>';
     companyRows.querySelectorAll('button').forEach((b) => {
       const c = others[Number(b.dataset.i)];
       b.onclick = () => App.action(b, async () => {
-        const active = c.status !== 'verified';
-        await App.send(active ? 'Restore company' : 'Suspend company', registry.methods.setCompanyActive(c.wallet, active));
+        if (b.dataset.kind === 'role') {
+          await App.send(c.financier ? 'Remove financier role' : 'Grant financier role',
+            registry.methods.setFinancier(c.wallet, !c.financier));
+        } else {
+          const active = c.status !== 'verified';
+          await App.send(active ? 'Restore company' : 'Suspend company', registry.methods.setCompanyActive(c.wallet, active));
+        }
         await loadCompanies();
       });
     });

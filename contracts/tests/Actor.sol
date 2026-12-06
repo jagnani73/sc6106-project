@@ -26,8 +26,8 @@ contract Actor {
         token.approve(address(market), amount);
     }
 
-    function registerCompany(address wallet, bytes32 uenHash, string calldata name) external {
-        registry.registerCompany(wallet, uenHash, name);
+    function registerCompany(address wallet, bytes32 uenHash, string calldata name, bool financier) external {
+        registry.registerCompany(wallet, uenHash, name, financier);
     }
 
     function createInvoice(address buyer, bytes32 numberHash, uint256 faceValue, uint64 dueDate, bytes32 docHash)
@@ -75,6 +75,10 @@ contract Actor {
 
     function markDefault(uint256 tokenId) external {
         market.markDefault(tokenId);
+    }
+
+    function setFinancierOf(address wallet, bool financier) external {
+        registry.setFinancier(wallet, financier);
     }
 
     function setFee(uint16 feeBps, address treasury) external {

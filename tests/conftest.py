@@ -1,6 +1,6 @@
 """API test fixtures.
 
-Tests run against a separate database (TEST_DATABASE_URL, default: sc6106_test on the docker-compose server).
+Tests run against a temporary SQLite file, or TEST_DATABASE_URL if set (for example a Postgres URL).
 A FakeChain replaces the RPC node: it returns prepared decoded events, so tests need no blockchain.
 Wallet signatures are real (eth_account), so the sign-in path is tested end to end.
 """
@@ -9,30 +9,16 @@ import os
 from datetime import datetime, timezone
 from itertools import count
 
-import psycopg
 import pytest
 from eth_account import Account
 from eth_account.messages import encode_defunct
-from sqlalchemy.engine import make_url
 from web3 import Web3
 
 from app import create_app
 from app.chain import DecodedEvent, TransactionFailed
 from app.extensions import db
 
-TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+psycopg://sc6106:sc6106@localhost:5433/sc6106_test"
-)
 ADMIN = Account.create()
-
-
-def _ensure_database(url: str) -> None:
-    parsed = make_url(url)
-    admin_dsn = parsed.set(drivername="postgresql", database="postgres").render_as_string(hide_password=False)
-    with psycopg.connect(admin_dsn, autocommit=True) as conn:
-        exists = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (parsed.database,)).fetchone()
-        if not exists:
-            conn.execute(f'CREATE DATABASE "{parsed.database}"')
 
 
 class FakeChain:
@@ -92,11 +78,11 @@ class FakeChain:
 
 
 @pytest.fixture(scope="session")
-def app():
-    _ensure_database(TEST_DATABASE_URL)
+def app(tmp_path_factory):
+    url = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{tmp_path_factory.mktemp('db') / 'test.db'}"
     app = create_app({
         "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": TEST_DATABASE_URL,
+        "SQLALCHEMY_DATABASE_URI": url,
         "SECRET_KEY": "test-secret",
         "SESSION_COOKIE_SECURE": False,
         "ADMIN_WALLETS": [ADMIN.address.lower()],
@@ -157,12 +143,16 @@ def uen_hash(uen: str) -> str:
     return Web3.keccak(text=uen).to_0x_hex()
 
 
-def verify_company(client, chain: FakeChain, account, name: str, uen: str) -> None:
+def registered_args(wallet: str, name: str, uen: str, financier: bool = False) -> dict:
+    """Arguments of a CompanyRegistered event."""
+    return {"wallet": wallet, "uenHash": uen_hash(uen), "name": name, "financier": financier}
+
+
+def verify_company(client, chain: FakeChain, account, name: str, uen: str, financier: bool = False) -> None:
     """Applies through the API, then simulates the verifier's registerCompany transaction."""
     sign_in(client, account)
-    assert client.post("/api/companies", json={"name": name, "uen": uen, "email": "ops@example.com"}).status_code == 201
+    body = {"name": name, "uen": uen, "email": "ops@example.com", "financier": financier}
+    assert client.post("/api/companies", json=body).status_code == 201
     h = tx()
-    chain.mine(h, chain.event(
-        "CompanyRegistered", {"wallet": account.address.lower(), "uenHash": uen_hash(uen), "name": name}, h
-    ))
+    chain.mine(h, chain.event("CompanyRegistered", registered_args(account.address.lower(), name, uen, financier), h))
     assert client.post("/api/tx", json={"txHash": h}).status_code == 200

@@ -16,7 +16,8 @@ STATUS = {"pending": 1, "confirmed": 2, "rejected": 3, "cancelled": 4, "listed":
 
 @pytest.fixture
 def parties(client, chain, new_client):
-    """Supplier, buyer, financier and outsider: each a verified company with its own signed-in client."""
+    """Supplier, buyer, financier and outsider: each a verified company with its own signed-in client.
+    Only the financier has the financier role."""
     result = {}
     for role, name, uen in (
         ("supplier", "Acme Components Pte Ltd", "201912345A"),
@@ -26,7 +27,7 @@ def parties(client, chain, new_client):
     ):
         c = new_client()
         account = Account.create()
-        verify_company(c, chain, account, name, uen)
+        verify_company(c, chain, account, name, uen, financier=role == "financier")
         result[role] = {"client": c, "wallet": account.address.lower(), "uen": uen}
     return result
 
@@ -322,22 +323,35 @@ def test_delist_clears_ask_price(parties, chain):
 # ---------------------------------------------------------------- visibility
 
 
-def test_outsider_sees_invoice_only_while_listed(parties, chain):
+def test_only_financiers_see_a_listed_invoice(parties, chain):
     created = draft(parties).get_json()
     invoice_id = created["invoice"]["id"]
     register_on_chain(parties, chain, created)
-    outsider = parties["outsider"]["client"]
-    assert outsider.get(f"/api/invoices/{invoice_id}").status_code == 404
-    assert outsider.get(f"/api/invoices/{invoice_id}/document").status_code == 404
+    financier, outsider = parties["financier"]["client"], parties["outsider"]["client"]
+    assert financier.get(f"/api/invoices/{invoice_id}").status_code == 404  # not listed yet
 
     supplier = parties["supplier"]["client"]
     mine_and_report(supplier, chain, status_change(1, "pending", "confirmed"))
     mine_and_report(supplier, chain, *listed(parties, 9000))
-    assert outsider.get(f"/api/invoices/{invoice_id}").status_code == 200
-    document = outsider.get(f"/api/invoices/{invoice_id}/document")
+    assert financier.get(f"/api/invoices/{invoice_id}").status_code == 200
+    document = financier.get(f"/api/invoices/{invoice_id}/document")
     assert document.status_code == 200
     assert document.data == PDF
     assert document.headers["X-Content-Type-Options"] == "nosniff"
+
+    # A verified company without the financier role (possibly a competitor) sees neither.
+    assert outsider.get(f"/api/invoices/{invoice_id}").status_code == 404
+    assert outsider.get(f"/api/invoices/{invoice_id}/document").status_code == 404
+    assert outsider.get("/api/invoices?view=market").status_code == 403
+
+
+def test_financier_role_follows_chain_events(parties, chain):
+    outsider = parties["outsider"]
+    h = tx()
+    chain.mine(h, chain.event("CompanyFinancierChanged", {"wallet": outsider["wallet"], "financier": True}, h))
+    outsider["client"].post("/api/tx", json={"txHash": h})
+    assert outsider["client"].get("/api/me").get_json()["company"]["financier"] is True
+    assert outsider["client"].get("/api/invoices?view=market").status_code == 200
 
 
 def test_buyer_does_not_see_drafts(parties):

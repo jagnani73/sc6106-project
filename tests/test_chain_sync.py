@@ -1,11 +1,11 @@
 from eth_account import Account
 
-from tests.conftest import ADMIN, sign_in, tx, uen_hash
+from tests.conftest import ADMIN, registered_args, sign_in, tx
 
 
 def registered(chain, block, wallet, name, uen):
     h = tx()
-    return chain.event("CompanyRegistered", {"wallet": wallet, "uenHash": uen_hash(uen), "name": name}, h, block=block)
+    return chain.event("CompanyRegistered", registered_args(wallet, name, uen), h, block=block)
 
 
 def test_tx_states(client, chain):

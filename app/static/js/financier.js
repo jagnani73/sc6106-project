@@ -3,6 +3,10 @@ App.start(async () => {
   if (!App.requireVerified(document.getElementById('financier'), true)) return;
   const { me } = App.state;
   const suspended = me.company.status === 'suspended';
+  // Funding needs an active financier. The portfolio stays visible either way, so a holder can still act.
+  const marketNote = suspended ? 'Your company is suspended, so it cannot fund new invoices.'
+    : !me.company.financier ? 'Only companies with the financier role can browse and fund listed invoices. Ask the verifier for the role if your company is a bank or licensed financier.'
+      : null;
   let market = [];
   let portfolio = [];
   const graceOf = {}; // token id -> grace period in seconds, fixed when the invoice was listed
@@ -36,8 +40,8 @@ App.start(async () => {
 
   function renderMarket() {
     const rows = document.getElementById('market-rows');
-    if (suspended) {
-      rows.innerHTML = '<tr><td colspan="9" class="empty">Your company is suspended, so it cannot fund new invoices.</td></tr>';
+    if (marketNote) {
+      rows.innerHTML = `<tr><td colspan="9" class="empty">${marketNote}</td></tr>`;
       return;
     }
     if (!market.length) {
@@ -97,7 +101,7 @@ App.start(async () => {
 
   async function load() {
     [market, portfolio] = await Promise.all([
-      suspended ? Promise.resolve([]) : App.api('/invoices?view=market'),
+      marketNote ? Promise.resolve([]) : App.api('/invoices?view=market'),
       App.api('/invoices?view=financier'),
     ]);
     const contract = App.state.contracts.market;

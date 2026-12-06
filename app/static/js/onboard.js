@@ -18,7 +18,8 @@ App.start(async () => {
   const c = me.company;
   if (c && c.status === 'verified') {
     root.innerHTML = `<article><h3>${e(c.name)} is verified</h3>
-      <p>UEN ${e(c.uen || '–')} is linked to ${App.short(c.wallet)}${c.verifyTx ? ` in transaction ${App.txLink(c.verifyTx)}` : ''}.</p>
+      <p>UEN ${e(c.uen || '–')} is linked to ${App.short(c.wallet)}${c.verifyTx ? ` in transaction ${App.txLink(c.verifyTx)}` : ''}.
+      ${c.financier ? 'It is a financier, so it can fund listed invoices.' : 'It can issue and pay invoices. It is not a financier.'}</p>
       <div class="actions"><a role="button" href="/supplier">Supplier</a><a role="button" href="/buyer">Buyer</a>
       <a role="button" href="/financier">Financier</a></div></article>`;
     return;
@@ -40,14 +41,17 @@ App.start(async () => {
       <label>Registered company name <input name="name" required maxlength="200" value="${e(c?.name || '')}"></label>
       <label>UEN <input name="uen" required pattern="[0-9A-Za-z]{9,10}" placeholder="201912345A" value="${e(c?.uen || '')}"></label>
       <label>Contact email <input name="email" type="email" required value="${e(c?.email || '')}"></label>
+      <label><input type="checkbox" name="financier" ${c?.financier ? 'checked' : ''}>
+        We fund invoices (bank or licensed financier). Only financiers can see listed invoices and fund them.</label>
       <button type="submit">${c ? 'Update application' : 'Submit application'}</button>
     </form></article>`;
 
   document.getElementById('apply').onsubmit = (ev) => {
     ev.preventDefault();
     const form = new FormData(ev.target);
+    const body = { name: form.get('name'), uen: form.get('uen'), email: form.get('email'), financier: form.get('financier') === 'on' };
     App.action(ev.submitter, async () => {
-      await App.api('/companies', { method: 'POST', body: Object.fromEntries(form) });
+      await App.api('/companies', { method: 'POST', body });
       App.toast('Application submitted.', 'ok');
       setTimeout(() => window.location.reload(), 800);
     });

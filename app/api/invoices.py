@@ -63,9 +63,13 @@ def can_view_details(inv: Invoice, wallet: str | None) -> bool:
         return False  # a draft is the supplier's until it is on-chain
     if wallet in (inv.buyer_wallet, inv.financier_wallet):
         return True
-    # Verified financiers may inspect a listed invoice before they fund it.
-    company = company_of(wallet)
-    return inv.status == "listed" and company is not None and company.status == "verified"
+    # Verified financiers (only) may inspect a listed invoice before they fund it. Other companies, which may
+    # be competitors of the supplier or buyer, cannot.
+    return inv.status == "listed" and _is_financier(company_of(wallet))
+
+
+def _is_financier(company) -> bool:
+    return company is not None and company.status == "verified" and company.financier
 
 
 def _live_tokens(invoice_key_value: bytes, doc_key_value: bytes) -> list[tuple[str, int]]:
@@ -172,9 +176,10 @@ def list_invoices():
             raise ApiError(403, "Only the platform verifier can list every invoice.")
     else:
         company = company_of(wallet)
-        allowed = ("verified",) if view == "market" else ("verified", "suspended")
-        if company is None or company.status not in allowed:
+        if company is None or company.status not in ("verified", "suspended"):
             raise ApiError(403, "Your company must be verified first.")
+        if view == "market" and not _is_financier(company):
+            raise ApiError(403, "Only verified financier companies can browse the marketplace.")
     query = select(Invoice).order_by(Invoice.created_at.desc())
     if view == "supplier":
         query = query.where(Invoice.supplier_wallet == wallet)
