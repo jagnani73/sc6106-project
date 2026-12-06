@@ -444,9 +444,14 @@ const App = (() => {
     for (let i = 0; i < 6; i += 1) {
       try {
         const result = await api('/tx', { method: 'POST', body: { txHash } });
+        if (result && result.failed > 0) {
+          toast('The server could not apply part of this transaction. It retries at each sync; the verifier '
+            + 'sees the count on the admin page.', 'warn');
+        }
         if (!(result && result.pending)) return result;
       } catch (err) {
-        const retryable = err.status === undefined || err.status >= 500; // no status: the request did not get through
+        // No status: the request did not get through. 429: rate limited, so the next attempt may pass.
+        const retryable = err.status === undefined || err.status >= 500 || err.status === 429;
         if (!retryable) {
           if (err.status === 401) reason = ' Your sign-in has expired: sign in again to see it.';
           break;

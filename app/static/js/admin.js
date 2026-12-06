@@ -35,6 +35,10 @@ App.start(async () => {
         App.toast(`The index is up to date to block ${r.lastBlock} (${events}).`
           + (waiting > 0 ? ` Blocks after ${r.safeBlock} wait for ${waiting} confirmations before they are indexed.` : ''), 'ok');
       }
+      if (r.failedEvents > 0) {
+        App.toast(`${r.failedEvents} indexed ${r.failedEvents === 1 ? 'event fails' : 'events fail'} to apply. `
+          + 'Each sync retries them; check the server log for the cause.', 'warn');
+      }
       await loadAll();
     });
   }
