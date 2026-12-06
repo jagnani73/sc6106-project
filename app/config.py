@@ -17,6 +17,9 @@ def _database_url() -> str:
     return url
 
 
+LOCAL_CHAIN_IDS = (1337, 31337)  # ganache and Hardhat defaults
+
+
 def _wallets(value: str) -> list[str]:
     return [w.strip().lower() for w in value.split(",") if w.strip()]
 
@@ -53,8 +56,10 @@ class Config:
     SYNC_CONFIRMATIONS = 2
 
     # Development-only test wallet (static/js/dev-wallet.js) for UI testing against a local chain with
-    # unlocked accounts. Ignored unless FLASK_DEBUG=1, so it can never load in production.
-    DEV_WALLET_RPC = os.environ.get("DEV_WALLET_RPC", "") if DEBUG else ""
+    # unlocked accounts. Ignored unless FLASK_DEBUG=1 and CHAIN_ID is a local chain, so it never loads in
+    # production or against Sepolia. When it loads, it replaces MetaMask on every page.
+    DEV_WALLET_RPC = os.environ.get("DEV_WALLET_RPC", "") if DEBUG and CHAIN_ID in LOCAL_CHAIN_IDS else ""
 
-    # Render terminates TLS at a proxy. Trust its X-Forwarded-* headers only when this is set.
+    # Render terminates TLS at a proxy. When this is set, trust its X-Forwarded-For and X-Forwarded-Proto
+    # headers (not X-Forwarded-Host).
     BEHIND_PROXY = os.environ.get("BEHIND_PROXY", "0") == "1"

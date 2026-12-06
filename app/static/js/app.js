@@ -78,7 +78,7 @@ const App = (() => {
   }
 
   // The wallet: MetaMask, or the development test wallet (dev-wallet.js), which the server loads only in debug
-  // mode with DEV_WALLET_RPC set.
+  // mode with DEV_WALLET_RPC set and a local CHAIN_ID.
   function provider() {
     return window.devWallet || window.ethereum;
   }

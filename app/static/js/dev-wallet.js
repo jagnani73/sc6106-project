@@ -1,6 +1,7 @@
 // DEVELOPMENT ONLY. A stand-in for MetaMask for automated UI testing against a local chain (ganache) whose
-// accounts are unlocked. The server includes this file only in debug mode with DEV_WALLET_RPC set, so it
-// never runs on Render or against Sepolia. It forwards JSON-RPC to the node and shows an account switcher.
+// accounts are unlocked. The server includes this file only in debug mode, with DEV_WALLET_RPC set and a local
+// CHAIN_ID. The file also refuses any node that is not a local chain. When loaded, it replaces MetaMask.
+// It forwards JSON-RPC to the node and shows an account switcher.
 (() => {
   const rpc = window.DEV_WALLET_RPC;
   const storageKey = 'devWallet.account';
@@ -26,7 +27,11 @@
   }
 
   async function ready() {
-    if (!accounts.length) accounts = (await call('eth_accounts')).map((a) => a.toLowerCase());
+    if (!accounts.length) {
+      const chainId = Number(await call('eth_chainId'));
+      if (![1337, 31337].includes(chainId)) throw new Error(`Dev wallet refused chain ${chainId}: local chains only.`);
+      accounts = (await call('eth_accounts')).map((a) => a.toLowerCase());
+    }
     if (!selected || !accounts.includes(selected)) selected = accounts[0];
   }
 
