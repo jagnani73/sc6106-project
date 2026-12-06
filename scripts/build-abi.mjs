@@ -1,6 +1,6 @@
 // Compiles contracts/*.sol with solc-js and writes:
 //   app/static/abi/<Name>.json   ABI for the Flask app and the browser
-//   build/artifacts/<Name>.json  ABI + bytecode for local test chains (git-ignored)
+//   build/artifacts/<Name>.json  ABI + bytecode for scripts/deploy.py and scripts/deploy_local.py (git-ignored)
 // Imports of "@openzeppelin/contracts@5.6.1/..." resolve to the pinned package in node_modules,
 // so this build matches what Remix fetches for the same import strings.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
