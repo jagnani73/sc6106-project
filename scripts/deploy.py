@@ -14,8 +14,9 @@ Sepolia (chain id 11155111) and refuses to overwrite an existing deployment file
 --broadcast signs each transaction and records it (hash, nonce and signed bytes) in
 deployments/sepolia.progress.json before it sends it. If a run stops part-way, run the same command again:
 it waits for the recorded transactions, sends a recorded one again only as the same signed bytes (same
-nonce), and signs only the remaining steps. So no step can be deployed twice. The file is deleted once the
-deployment file is written. It holds no key.
+nonce), and signs only the remaining steps. So no step can be deployed twice. A step that reverted stays on
+record under another name, so its nonce still counts, and the next run signs that step again. The file is
+deleted once the deployment file is written. It holds no key.
 
 Both --broadcast and --record check that each creation transaction's input starts with the bytecode in
 build/artifacts. The trailing compiler metadata (file names, settings and a source hash) is left out, so a
@@ -168,7 +169,13 @@ def run_steps(steps, transactions: dict[str, dict], sign, broadcast, wait, save)
             broadcast(label, transactions[label])
         receipt = wait(label, transactions[label])
         if receipt["status"] != 1:
-            fail(f"{label} reverted in {transactions[label]['hash']}. Delete {PROGRESS_FILE.name} to start again.")
+            # Keep the reverted transaction on record under another key: its nonce is used, so next_nonce
+            # still counts it, but the next run signs this step afresh and keeps the steps before it.
+            reverted = transactions.pop(label)
+            transactions[f"{label} reverted {reverted['hash']}"] = reverted
+            save(transactions)
+            fail(f"{label} reverted in {reverted['hash']}. Find the cause on Etherscan, then run the same command "
+                 f"again: it keeps the mined steps and signs only {label} and the steps after it.")
         print(f"mined         {label:16} block {receipt['blockNumber']}, gas {receipt['gasUsed']:,}")
         receipts[label] = receipt
     return receipts
@@ -294,7 +301,18 @@ def main() -> None:
         return
 
     # ---------------------------------------------------------------- broadcast
+    def wait_for_code(address: str) -> None:
+        """A lagging node that has not seen a contract's block would estimate a call to it as a call to an empty
+        account (about 21,000 gas), and the real transaction would run out of gas."""
+        for _ in range(30):
+            if len(w3.eth.get_code(address)) > 0:
+                return
+            time.sleep(2)
+        fail(f"the node shows no code at {address} after 60 seconds. Run the same command again later.")
+
     def sign(label: str, tx_builder) -> dict:
+        if label == "setMarket":
+            wait_for_code(tx_builder.address)
         nonce = next_nonce(w3.eth.get_transaction_count(deployer.address, "pending"), transactions)
         tx = tx_builder.build_transaction({
             "from": deployer.address,
@@ -304,6 +322,8 @@ def main() -> None:
             "maxPriorityFeePerGas": tip,
         })
         tx["gas"] = int(tx["gas"] * 1.2)
+        if label == "setMarket":  # never below the measured cost, whatever the node estimated
+            tx["gas"] = max(tx["gas"], SET_MARKET_GAS)
         signed = deployer.sign_transaction(tx)
         return {"hash": signed.hash.to_0x_hex(), "nonce": nonce, "raw": signed.raw_transaction.to_0x_hex()}
 

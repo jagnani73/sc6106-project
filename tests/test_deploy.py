@@ -85,12 +85,22 @@ def test_resume_waits_for_recorded_steps_and_signs_only_the_rest():
     assert list(receipts) == list(deploy.STEPS)
 
 
-def test_a_reverted_step_stops_the_run():
+def test_a_reverted_step_stops_the_run_and_only_that_step_is_signed_again():
     node = FakeNode()
-    node.wait = lambda label, tx: {"status": 0, "blockNumber": 1, "gasUsed": 1, "contractAddress": None}
+    ok = node.wait
+    node.wait = lambda label, tx: ({"status": 0, "blockNumber": 1, "gasUsed": 1, "contractAddress": None}
+                                   if label == "setMarket" else ok(label, tx))
     with pytest.raises(SystemExit):
         node.run({})
-    assert node.saved == [{"TestSGD": signed("TestSGD")}]  # the transaction stays recorded for inspection
+    recorded = node.saved[-1]
+    # The reverted transaction stays on record (its nonce is used) under a key that is not a step name.
+    assert recorded["setMarket reverted 0xsetMarket"] == signed("setMarket")
+    assert "setMarket" not in recorded and {"TestSGD", "InvoiceRegistry", "InvoiceMarket"} <= recorded.keys()
+
+    rerun = FakeNode()
+    rerun.run(recorded)
+    assert [entry[1] for entry in rerun.log if entry[0] == "sign"] == ["setMarket"]
+    assert deploy.next_nonce(0, {"setMarket reverted 0x1": signed("x", 7)}) == 8
 
 
 def test_a_failed_send_leaves_the_signed_transaction_recorded():

@@ -29,7 +29,7 @@ The deployment of 2026-12-06 used 34,412,709 gas in total (see `gasUsed` in `dep
    ```
    The script refuses to send if the max fee is above 50 gwei (change it with `--max-fee-gwei`). The deployer receives the platform fees unless you pass `--treasury`.
 
-   The script signs each step, writes it to `deployments/sepolia.progress.json`, and only then sends it. If the run stops part-way, run the same command again. It waits for the recorded steps, sends a recorded step again only if no node knows it, and never signs a recorded step twice. A resumed step keeps its recorded fee. If fees have risen above it, wait for them to fall. The progress file holds signed transactions, is git-ignored, and is deleted when the deployment file is written.
+   The script signs each step, writes it to `deployments/sepolia.progress.json`, and only then sends it. If the run stops part-way, run the same command again. It waits for the recorded steps, sends a recorded step again only if no node knows it, and never signs a recorded step twice. A resumed step keeps its recorded fee. If fees have risen above it, wait for them to fall. If a step reverts, the script stops and keeps the mined steps: find the cause on Etherscan, then run the same command again to sign that step afresh. The progress file holds signed transactions, is git-ignored, and is deleted when the deployment file is written.
 5. Commit `deployments/sepolia.json`, then go to section 3.
 
 ## 1B. Deploy the contracts with Remix
