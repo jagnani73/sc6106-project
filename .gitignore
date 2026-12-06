@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+out/
+.next/
+coverage/
+
+# Contract toolchains
+cache/
+artifacts/
+typechain-types/
+broadcast/*/31337/
+ignition/deployments/chain-31337/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Editor and agent state
+.vscode/
+.idea/
+.claude/settings.local.json
+.claude/decisions/
+~$*
