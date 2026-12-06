@@ -30,6 +30,12 @@
 @media (min-width: 576px) and (max-width: 1023.98px) {
   .container { max-width: 100%; padding-inline: calc(var(--pico-spacing) * 1.5); }
 }
+/* Below 1024 px, data tables use less cell padding and hide their secondary columns (.wide-only). A table
+   that is still too wide scrolls inside its .overflow-auto box. */
+@media (max-width: 1023.98px) {
+  table.data th, table.data td { padding-inline: calc(var(--pico-spacing) / 2); }
+  .wide-only { display: none; }
+}
 
 /* Narrow screens: the brand and the wallet share the first header row; the page links take a second row. */
 @media (max-width: 768px) {
@@ -73,7 +79,8 @@
 table.data { font-size: 0.92rem; }
 table.data td, table.data th { vertical-align: middle; }
 .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.actions button, .actions a[role="button"] { margin: 0; padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+/* Each button stays on one line. In a narrow cell the buttons stack instead. */
+.actions button, .actions a[role="button"] { margin: 0; padding: 0.3rem 0.7rem; font-size: 0.85rem; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: var(--muted); }
 .mono { font-family: var(--pico-font-family-monospace); font-size: 0.85em; word-break: break-all; }

@@ -6,31 +6,38 @@ App.start(async () => {
   const suspended = me.company.status === 'suspended';
   const form = document.getElementById('new-invoice');
 
-  // A date in Singapore time (UTC+8), as the server checks dates, `offsetDays` from today.
-  function sgtDate(offsetDays = 0) {
-    return new Date(Date.now() + 8 * 3600 * 1000 + offsetDays * 86400000).toISOString().slice(0, 10);
+  // The Singapore (UTC+8) calendar date at `seconds`, plus `offsetDays`.
+  function sgtDate(seconds, offsetDays = 0) {
+    return new Date((seconds + 8 * 3600 + offsetDays * 86400) * 1000).toISOString().slice(0, 10);
   }
 
-  // Runs whenever the form is used, so a page left open past midnight still offers the right range.
-  function setDateLimits() {
-    const today = sgtDate();
-    form.issueDate.max = today;
-    form.dueDate.min = today;
-    form.dueDate.max = sgtDate(364); // the server accepts due dates up to 364 days ahead
+  // Runs whenever the form is used, so a page left open past midnight still offers the right range. The server
+  // checks both dates against its own clock (the browser clock stands in for it): the due date from today to
+  // 364 days ahead. The registry checks the due date against chain time (App.chainNow), which runs ahead of
+  // the browser clock after a time jump on a local chain. The due date range keeps to both clocks.
+  async function setDateLimits() {
+    const browser = Date.now() / 1000;
+    const chain = await App.chainNow();
+    const later = (a, b) => (a > b ? a : b);
+    const earlier = (a, b) => (a < b ? a : b);
+    form.issueDate.max = sgtDate(browser);
+    form.dueDate.min = later(sgtDate(browser), sgtDate(chain));
+    form.dueDate.max = earlier(sgtDate(browser, 364), sgtDate(chain, 364));
   }
 
-  async function register(args) {
+  // `promptText`: the message while the wallet asks. It shows only once the simulation passes.
+  async function register(args, promptText = null) {
     await App.send('Register invoice', App.state.contracts.registry.methods.createInvoice(
       args.buyer, args.invoiceNumberHash, args.faceValueWei, args.dueDate, args.docHash,
     ), {
       InvalidInput: 'The registry refused the invoice terms. The due date must be after the chain\'s current time and at '
-        + 'most 365 days after it, and the face value must be above 0.',
-    });
+        + 'most 365 days after it, and the face value must be at least 1.00 tSGD.',
+    }, promptText);
   }
 
   async function setUpForm() {
-    form.issueDate.value = sgtDate();
-    setDateLimits();
+    form.issueDate.value = sgtDate(Date.now() / 1000);
+    await setDateLimits();
     form.addEventListener('focusin', setDateLimits);
     form.onsubmit = (ev) => {
       ev.preventDefault();
@@ -38,11 +45,13 @@ App.start(async () => {
         App.toWei(form.faceValue.value); // rejects input such as "1e3" with a clear message
         await App.wallet();
         const { createArgs } = await App.api('/invoices', { method: 'POST', form: new FormData(form) });
-        App.toast('Draft saved. Now confirm the registration in your wallet.');
         try {
-          await register(createArgs);
+          await register(createArgs, 'Draft saved. Now confirm the registration in your wallet.');
           form.reset();
-          form.issueDate.value = sgtDate();
+          form.issueDate.value = sgtDate(Date.now() / 1000);
+        } catch (err) {
+          err.message = `${err.message} The draft is saved in the list below.`;
+          throw err;
         } finally {
           await load(); // show the draft even when registration failed, so it can be retried or deleted
         }
@@ -120,9 +129,9 @@ App.start(async () => {
     confirmed: [['List', 'list'], ['Cancel', 'cancel', 'secondary outline']],
     listed: [['Delist', 'delist', 'secondary outline']],
   };
-  // A suspended company cannot register or list (the contracts refuse), and the server deletes drafts only
-  // for verified companies. Cancel and delist still work.
-  const BLOCKED_WHEN_SUSPENDED = ['register', 'list', 'delete'];
+  // A suspended company cannot register or list (the contracts refuse). Cancel and delist still work, and the
+  // server still lets it delete its own drafts, which are off-chain.
+  const BLOCKED_WHEN_SUSPENDED = ['register', 'list'];
 
   async function runAction(kind, inv, button) {
     await App.action(button, async () => {
@@ -137,8 +146,12 @@ App.start(async () => {
           App.chainNow(),
         ]);
         listing = inv;
+        listDialog.dataset.key = inv.id; // the row's key: App.action holds this row while the listing runs
         listForm.reset();
-        document.getElementById('list-summary').innerHTML = `Invoice ${e(inv.invoiceNumber)} for ${App.money(inv.faceValue)}, due ${App.date(inv.dueAt)}.`;
+        // The exact face value: the ask must be below it, and an invoice registered outside the app can have
+        // up to 18 decimals.
+        document.getElementById('list-summary').innerHTML = `Invoice ${e(inv.invoiceNumber || `#${inv.tokenId}`)} for `
+          + `${App.exactMoney(App.toWei(inv.faceValue))}, due ${App.date(inv.dueAt)}.`;
         document.getElementById('list-preview').textContent = 'Enter an ask price below the face value.';
         listDialog.showModal();
         return;
@@ -168,11 +181,18 @@ App.start(async () => {
     });
   }
 
-  // Why the contract would refuse to register or list this invoice now, or null. `now` is chain time.
+  // Why the contract would refuse this action now, or null. `now` is chain time. 'fund' is the financier's
+  // action on a listed invoice, which the supplier has no button for.
   function blockOf(kind, inv, now) {
-    if (kind !== 'register' && kind !== 'list') return null;
+    if (!['register', 'list', 'fund'].includes(kind)) return null;
     if (App.pastDue(inv, now)) return 'past due';
-    return App.inactiveParty(inv) || (kind === 'list' && paused ? 'market paused' : null);
+    return App.inactiveParty(inv) || (kind !== 'register' && paused ? 'market paused' : null);
+  }
+
+  // A note for the actions column: why a button is disabled, or why a listed invoice cannot be funded.
+  function noteOf(inv, blocks, now) {
+    const fundBlock = inv.status === 'listed' ? blockOf('fund', inv, now) : null;
+    return blocks.find(Boolean) || (fundBlock ? `${fundBlock}, so it cannot be funded` : null);
   }
 
   async function load() {
@@ -185,7 +205,7 @@ App.start(async () => {
     rows.innerHTML = invoices.map((inv, i) => {
       const actions = (ACTIONS[inv.status] || []).filter(([, kind]) => !(suspended && BLOCKED_WHEN_SUSPENDED.includes(kind)));
       const blocks = actions.map(([, kind]) => blockOf(kind, inv, now));
-      const reason = blocks.find(Boolean);
+      const reason = noteOf(inv, blocks, now);
       const buttons = actions
         .map(([label, kind, cls], j) => `<button class="${cls || ''}" data-i="${i}" data-kind="${kind}"${
           blocks[j] ? ' disabled' : ''}>${label}</button>`).join('')

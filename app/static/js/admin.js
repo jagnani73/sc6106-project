@@ -35,12 +35,19 @@ App.start(async () => {
         App.toast(`The index is up to date to block ${r.lastBlock} (${events}).`
           + (waiting > 0 ? ` Blocks after ${r.safeBlock} wait for ${waiting} confirmations before they are indexed.` : ''), 'ok');
       }
-      if (r.failedEvents > 0) {
-        App.toast(`${r.failedEvents} indexed ${r.failedEvents === 1 ? 'event fails' : 'events fail'} to apply. `
-          + 'Each sync retries them; check the server log for the cause.', 'warn');
-      }
-      await loadAll();
+      await loadAll(); // also redraws the failed-event warning
     });
+  }
+
+  // Chain events whose handler fails (failedEvents in GET /api/stats). The warning shows only above 0.
+  async function loadFailedEvents() {
+    const count = Number((await App.api('/stats')).failedEvents) || 0;
+    const el = document.getElementById('failed-events');
+    el.textContent = count > 0
+      ? `${count} indexed chain ${count === 1 ? 'event fails' : 'events fail'} to apply, so some invoices or companies `
+        + 'may show an old state. Each sync retries them. Check the server log for the cause.'
+      : '';
+    el.hidden = count === 0;
   }
 
   // The checks and settings are contract reads. They never open a wallet window: when the wallet is not ready
@@ -94,6 +101,12 @@ App.start(async () => {
     const link = document.getElementById('set-market');
     if (link) {
       link.onclick = () => App.action(link, async () => {
+        const ok = await App.confirmAction(
+          `Link the registry to the market contract ${market.options.address}? This works only once. `
+          + 'It cannot be changed or undone later.',
+          'Link market',
+        );
+        if (!ok) return;
         await App.send('Link market', registry.methods.setMarket(market.options.address));
         await loadChecks();
       });
@@ -158,6 +171,11 @@ App.start(async () => {
     };
     const pauseBtn = document.getElementById('pause-btn');
     pauseBtn.onclick = () => App.action(pauseBtn, async () => {
+      if (!paused && !(await App.confirmAction(
+        'Pause the market? Suppliers cannot list invoices and financiers cannot fund them until you unpause it. '
+        + 'Delisting, cancelling, repayments and defaults still work.',
+        'Pause market',
+      ))) return;
       await App.send(paused ? 'Unpause market' : 'Pause market', paused ? market.methods.unpause() : market.methods.pause());
       await loadSettings();
     });
@@ -201,6 +219,7 @@ App.start(async () => {
       b.onclick = () => {
         if (b.dataset.kind === 'reject') {
           rejecting = c;
+          rejectDialog.dataset.key = c.wallet; // the row's key: App.action holds this row while the rejection runs
           rejectForm.reset();
           document.getElementById('reject-company').textContent = `${c.name} (UEN ${c.uen}, ${App.short(c.wallet)})`;
           rejectDialog.showModal();
@@ -263,9 +282,15 @@ App.start(async () => {
       : '<tr><td colspan="6" class="empty">No invoices yet.</td></tr>';
   }
 
-  async function loadAll() {
-    await Promise.all([loadChain(), loadCompanies(), loadInvoices()]);
+  // The parts that come from the server's index. The checks and the settings are read from the contracts.
+  async function loadIndexed() {
+    await Promise.all([loadCompanies(), loadInvoices(), loadFailedEvents()]);
   }
 
+  async function loadAll() {
+    await Promise.all([loadChain(), loadIndexed()]);
+  }
+
+  App.onRefresh(loadIndexed);
   await loadAll();
 });

@@ -4,7 +4,7 @@
 const App = (() => {
   const state = {
     config: null, me: null, web3: null, account: null, contracts: {}, abis: {}, errorSelectors: {},
-    signingIn: false, switching: false, busy: 0, reloadPending: false, lastRow: null, refresh: null,
+    signingIn: false, switching: false, busy: 0, reloadPending: false, lastRow: null, refresh: null, paying: false,
   };
   // Invoices fall due at 23:59:59 Singapore time, so every date and time shows in that zone.
   const TIME_ZONE = 'Asia/Singapore';
@@ -75,14 +75,34 @@ const App = (() => {
     for (const abi of abis) {
       for (const item of abi) {
         if (item.type !== 'error') continue;
-        const signature = `${item.name}(${item.inputs.map((i) => i.type).join(',')})`;
-        state.errorSelectors[coder.encodeFunctionSignature(signature).toLowerCase()] = item.name;
+        state.errorSelectors[coder.encodeFunctionSignature(errorSignature(item)).toLowerCase()] = item.name;
       }
     }
     const c = state.config.contracts;
     state.contracts.token = new state.web3.eth.Contract(state.abis.TestSGD, c.TestSGD);
     state.contracts.registry = new state.web3.eth.Contract(state.abis.InvoiceRegistry, c.InvoiceRegistry);
-    state.contracts.market = new state.web3.eth.Contract(state.abis.InvoiceMarket, c.InvoiceMarket);
+    // The market calls the registry and the token, so their custom errors (InvalidStatus,
+    // ERC20InsufficientAllowance) revert through it. With them in its ABI, web3 decodes them instead of logging
+    // "No matching error abi found".
+    state.contracts.market = new state.web3.eth.Contract(
+      withErrors(state.abis.InvoiceMarket, state.abis.InvoiceRegistry, state.abis.TestSGD), c.InvoiceMarket,
+    );
+  }
+
+  function errorSignature(item) {
+    return `${item.name}(${item.inputs.map((i) => i.type).join(',')})`;
+  }
+
+  // `abi` plus the error entries of `others` that it does not have yet, matched by signature.
+  function withErrors(abi, ...others) {
+    const known = new Set(abi.filter((item) => item.type === 'error').map(errorSignature));
+    const extra = [];
+    for (const item of others.flat()) {
+      if (item.type !== 'error' || known.has(errorSignature(item))) continue;
+      known.add(errorSignature(item));
+      extra.push(item);
+    }
+    return [...abi, ...extra];
   }
 
   async function loadMe() {
@@ -314,15 +334,22 @@ const App = (() => {
     });
   }
 
+  let walletCheck = 0; // counts checkWallet() calls
+
   // Header check of the wallet's network and account. It uses only requests that never open a wallet window
-  // (eth_chainId, eth_accounts), so a locked wallet or an ignored pop-up cannot hold up the page.
+  // (eth_chainId, eth_accounts), so a locked wallet or an ignored pop-up cannot hold up the page. Start-up and
+  // wallet events can run it at the same time, so only the latest call writes the banner: a slow earlier
+  // call must not replace a newer result.
   async function checkWallet() {
     if (!state.me || !hasWallet()) return;
+    walletCheck += 1;
+    const call = walletCheck;
     try {
       const [rightChain, accounts] = await Promise.all([
         onRightChain(),
         provider().request({ method: 'eth_accounts' }),
       ]);
+      if (call !== walletCheck) return;
       const notes = [];
       if (!rightChain) {
         notes.push(`Your wallet is on another network. <button type="button" id="switch-chain" class="secondary outline">`
@@ -337,7 +364,7 @@ const App = (() => {
       if (switchBtn) switchBtn.onclick = () => action(switchBtn, requestSwitch);
       await refreshBalance();
     } catch (err) {
-      walletBanner(escape(explain(err)));
+      if (call === walletCheck) walletBanner(escape(explain(err)));
     }
   }
 
@@ -407,8 +434,9 @@ const App = (() => {
 
   // Simulates the call first so a revert shows a clear reason before the wallet opens. Sets the gas limit
   // itself (estimate + 20%), because a wallet or node that does not estimate falls back to a small default.
-  // `messages`: see explain().
-  async function send(label, method, messages = {}) {
+  // `messages`: see explain(). `promptText`: replaces the message that shows while the wallet asks for
+  // confirmation. It shows only once the simulation passes.
+  async function send(label, method, messages = {}, promptText = null) {
     return holdReloads(async () => {
       const from = await wallet(); // re-checked on every send: refuses if the wallet or the session changed
       let gas;
@@ -418,7 +446,7 @@ const App = (() => {
       } catch (err) {
         throw await simulationError(err, messages);
       }
-      const prompt = toast(`${label}: confirm in your wallet.`, '', null, 0);
+      const prompt = toast(promptText || `${label}: confirm in your wallet.`, '', null, 0);
       let receipt;
       try {
         receipt = await method.send({ from, gas: gas.toString() });
@@ -437,8 +465,9 @@ const App = (() => {
   }
 
   // Asks the server to index a mined transaction now. Never throws: the transaction is already on-chain, so a
-  // server problem must not look like a failed transaction. Retries while the server's node lags (202) or the
-  // server fails (5xx). Gives up on other errors, such as 401 after the session ends or 429.
+  // server problem must not look like a failed transaction. Retries while the server's node lags (202), the
+  // server fails (5xx), the rate limit applies (429) or the request does not get through. Gives up at once on
+  // other errors, such as 401 after the session ends.
   async function reportTx(txHash) {
     let reason = '';
     for (let i = 0; i < 6; i += 1) {
@@ -468,23 +497,31 @@ const App = (() => {
   // before the approval, so a payment that would fail (paused market, past due, suspended party) stops before
   // the wallet asks for an approval that costs gas. Only the missing approval may fail the simulation. Then
   // `review` (a plain-text summary of the payment) must be confirmed. Returns null if the user goes back.
+  // One payment at a time: an approval sets the allowance, it does not add to it. With two payments open, the
+  // second approval would replace the first before the first payment runs, and that payment would revert.
   async function sendPayment(label, method, amountWei, review) {
-    return holdReloads(async () => {
-      const from = await wallet();
-      const { token, market } = state.contracts;
-      const amount = BigInt(amountWei);
-      if (BigInt(await token.methods.balanceOf(from).call()) < amount) throw new Error(FRIENDLY_ERRORS.ERC20InsufficientBalance);
-      try {
-        await method.call({ from });
-      } catch (err) {
-        const info = revertInfo(err);
-        if (!info || info.name !== 'ERC20InsufficientAllowance') throw await simulationError(err);
-      }
-      if (!(await confirmAction(review, label))) return null;
-      const allowance = BigInt(await token.methods.allowance(from, market.options.address).call());
-      if (allowance < amount) await send('Approve tSGD', token.methods.approve(market.options.address, amount.toString()));
-      return send(label, method);
-    });
+    if (state.paying) throw new Error('Another payment is still in progress. Wait until it finishes, then try again.');
+    state.paying = true;
+    try {
+      return await holdReloads(async () => {
+        const from = await wallet();
+        const { token, market } = state.contracts;
+        const amount = BigInt(amountWei);
+        if (BigInt(await token.methods.balanceOf(from).call()) < amount) throw new Error(FRIENDLY_ERRORS.ERC20InsufficientBalance);
+        try {
+          await method.call({ from });
+        } catch (err) {
+          const info = revertInfo(err);
+          if (!info || info.name !== 'ERC20InsufficientAllowance') throw await simulationError(err);
+        }
+        if (!(await confirmAction(review, label))) return null;
+        const allowance = BigInt(await token.methods.allowance(from, market.options.address).call());
+        if (allowance < amount) await send('Approve tSGD', token.methods.approve(market.options.address, amount.toString()));
+        return send(label, method);
+      });
+    } finally {
+      state.paying = false;
+    }
   }
 
   // ---------------------------------------------------------------- formatting
@@ -672,16 +709,80 @@ const App = (() => {
     });
   }
 
-  // Runs an async UI action with its button disabled. In a table row, every other button of that row is
-  // disabled too, so a second action cannot start on the same invoice meanwhile. Errors show as a toast and,
-  // if given, in `errorEl`. Rows carry data-key, so focus can return to the same row after a re-render.
+  // Rows with an action in progress, by data-key: { count, kind }, where `kind` is the data-kind of the clicked
+  // button. A list reload, for example after another row's action, draws such a row again with new, enabled
+  // buttons. The observer disables those too, until the action ends.
+  const busyRows = new Map();
+  const rowObserver = new MutationObserver(() => [...busyRows.keys()].forEach(lockRows));
+
+  function rowsWithKey(key) {
+    return document.querySelectorAll(`tr[data-key="${CSS.escape(key)}"]`);
+  }
+
+  // Disables and marks the enabled buttons of the rows with this key, so unlockRows() re-enables only those.
+  // A button that is disabled for another reason, such as "market paused", stays disabled.
+  function lockRows(key) {
+    const busy = busyRows.get(key);
+    rowsWithKey(key).forEach((row) => row.querySelectorAll('button').forEach((b) => {
+      if (!b.disabled) {
+        b.disabled = true;
+        b.dataset.rowLock = '';
+      }
+      if (busy.kind && b.dataset.kind === busy.kind && !b.hasAttribute('aria-busy')) {
+        b.setAttribute('aria-busy', 'true'); // a redrawn copy of the clicked button keeps its spinner
+        b.dataset.rowBusy = '';
+      }
+    }));
+  }
+
+  function unlockRows(key) {
+    rowsWithKey(key).forEach((row) => {
+      row.querySelectorAll('button[data-row-lock]').forEach((b) => {
+        b.disabled = false;
+        delete b.dataset.rowLock;
+      });
+      row.querySelectorAll('button[data-row-busy]').forEach((b) => {
+        b.removeAttribute('aria-busy');
+        delete b.dataset.rowBusy;
+      });
+    });
+  }
+
+  function holdRow(key, kind) {
+    const busy = busyRows.get(key);
+    busyRows.set(key, busy ? { ...busy, count: busy.count + 1 } : { count: 1, kind });
+    rowObserver.observe(document.body, { childList: true, subtree: true });
+    lockRows(key);
+  }
+
+  function releaseRow(key) {
+    const busy = busyRows.get(key);
+    if (busy.count > 1) {
+      busyRows.set(key, { ...busy, count: busy.count - 1 });
+      return;
+    }
+    busyRows.delete(key);
+    unlockRows(key);
+    if (!busyRows.size) rowObserver.disconnect();
+  }
+
+  // Runs an async UI action with its button disabled. In a table row with data-key, every button of that row
+  // stays disabled until the action ends, also after a re-render, so a second action cannot start on the same
+  // invoice meanwhile. A dialog that a row opened carries that row's data-key (the page sets it), so the
+  // dialog's action holds the row too. Errors show as a toast and, if given, in `errorEl`. The key also lets
+  // focus return to the same row after a re-render.
   async function action(button, fn, errorEl = null) {
     const row = button ? button.closest('tr') : null;
-    const buttons = (row ? [...row.querySelectorAll('button')] : [button]).filter((b) => b && !b.disabled);
-    const origin = row && row.dataset.key ? { key: row.dataset.key, kind: button.dataset.kind } : null;
+    const dialog = button ? button.closest('dialog') : null;
+    const holder = row || dialog;
+    const key = holder && holder.dataset.key ? holder.dataset.key : null;
+    // Buttons that this action disables and re-enables itself: those of a row without a key, or the button.
+    const buttons = (row ? (key ? [] : [...row.querySelectorAll('button')]) : [button]).filter((b) => b && !b.disabled);
+    const origin = row && key ? { key, kind: button.dataset.kind } : null;
     if (origin) state.lastRow = origin;
     if (button) button.setAttribute('aria-busy', 'true');
     buttons.forEach((b) => { b.disabled = true; });
+    if (key) holdRow(key, row ? button.dataset.kind : null);
     if (errorEl) errorEl.textContent = '';
     try {
       return await holdReloads(fn);
@@ -694,13 +795,15 @@ const App = (() => {
     } finally {
       if (button) button.removeAttribute('aria-busy');
       buttons.forEach((b) => { b.disabled = false; });
+      if (key) releaseRow(key);
       // A button in a dialog that has closed (such as "List on the market") hands focus back to the row that
       // opened the dialog.
-      restoreFocus(button, origin || (button && button.closest('dialog') ? state.lastRow : null));
+      restoreFocus(button, origin || (dialog ? state.lastRow : null));
     }
   }
 
-  // Registers the page's list reload, which action() runs when a transaction finds the chain ahead of the page.
+  // Registers the page's reload function, which must return a promise. action() runs it when a transaction finds
+  // the chain ahead of the page, and start() runs it once when the page-load sync applies new events.
   function onRefresh(fn) {
     state.refresh = fn;
   }
@@ -790,14 +893,20 @@ const App = (() => {
       prepareDialogs();
       await loadConfig();
       await loadMe();
+      // A page-load sync indexes transactions sent outside the app. The page draws without waiting for it.
+      let synced = null;
       if (!state.config.configured) {
         banner('The smart contracts are not deployed yet. Pages show off-chain data only.');
       } else {
-        api('/sync', { method: 'POST', body: {} }).catch(() => {});
+        synced = api('/sync', { method: 'POST', body: {} }).catch(() => null);
       }
       renderWallet();
       watchWallet();
       if (onReady) await onReady();
+      // If the sync applied new events, the page may show old data: redraw it once with its refresh function
+      // (onRefresh). A failed redraw leaves the first one in place.
+      const result = await synced;
+      if (result && result.applied > 0 && state.refresh) await state.refresh().catch(() => {});
     } catch (err) {
       banner(escape(err.message || String(err)), true);
     }

@@ -19,7 +19,16 @@ App.start(async () => {
     await App.action(button, async () => {
       await App.wallet();
       const { registry, market } = App.state.contracts;
+      // Exact amounts: an invoice registered outside the app can have up to 18 decimals.
+      const faceValue = App.exactMoney(App.toWei(inv.faceValue));
       if (kind === 'confirm') {
+        const ok = await App.confirmAction(
+          `Confirm invoice ${inv.invoiceNumber || `#${inv.tokenId}`} from ${inv.supplier.name || 'this supplier'}? `
+          + `This records on-chain that you owe ${faceValue}, due ${App.dateTime(inv.dueAt)}. It cannot be undone.`
+          + (inv.hasDocument ? '' : ' No document is stored, so check this debt with the supplier first.'),
+          'Confirm invoice',
+        );
+        if (!ok) return;
         await App.send('Confirm invoice', registry.methods.confirmInvoice(inv.tokenId));
       } else if (kind === 'reject') {
         const ok = await App.confirmAction(
@@ -31,7 +40,7 @@ App.start(async () => {
         await App.send('Reject invoice', registry.methods.rejectInvoice(inv.tokenId));
       } else if (kind === 'repay') {
         const holder = inv.financier ? inv.financier.name || App.short(inv.financier.wallet) : 'the holder of the invoice token';
-        const review = `Repay invoice #${inv.tokenId}? You pay ${App.money(inv.faceValue)} to ${holder}. There is no fee.`;
+        const review = `Repay invoice #${inv.tokenId}? You pay ${faceValue} to ${holder}. There is no fee.`;
         if (!(await App.sendPayment('Repay invoice', market.methods.repayInvoice(inv.tokenId), App.toWei(inv.faceValue), review))) return;
         await App.refreshBalance();
       }
@@ -80,7 +89,7 @@ App.start(async () => {
         <td class="nowrap">${e(inv.invoiceNumber || '–')}</td>
         <td>${App.party(inv.supplier)}</td>
         <td class="num">${App.money(inv.faceValue)}</td>
-        <td class="nowrap">${App.date(inv.dueAt)}${overdue ? ' <span class="badge defaulted">overdue</span>' : ''}</td>
+        <td class="nowrap">${App.date(inv.dueAt)}${overdue ? '<br><span class="badge defaulted">overdue</span>' : ''}</td>
         <td>${App.badge(inv.status)}</td>
         <td><div class="actions">${buttons}${payTo}</div></td></tr>`;
     }).join('');

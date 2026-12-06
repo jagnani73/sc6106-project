@@ -22,7 +22,7 @@ App.start(async () => {
       const fee = (price * BigInt((await market.methods.listings(inv.tokenId).call()).feeBps)) / 10000n;
       const review = `Fund invoice #${inv.tokenId}? You pay ${App.exactMoney(price)}: ${App.exactMoney(price - fee)} goes to `
         + `${nameOf(inv.supplier)}, and ${App.exactMoney(fee)} is the platform fee. In return you hold the invoice: `
-        + `${nameOf(inv.buyer)} owes you ${App.money(inv.faceValue)}, due ${App.dateTime(inv.dueAt)}.`;
+        + `${nameOf(inv.buyer)} owes you ${App.exactMoney(App.toWei(inv.faceValue))}, due ${App.dateTime(inv.dueAt)}.`;
       const receipt = await App.sendPayment('Fund invoice', market.methods.fundInvoice(inv.tokenId, price.toString()), price, review);
       if (!receipt) return;
       await App.refreshBalance();
@@ -32,6 +32,12 @@ App.start(async () => {
 
   async function markDefault(inv, button) {
     await App.action(button, async () => {
+      const ok = await App.confirmAction(
+        `Mark invoice #${inv.tokenId} as defaulted? This records on-chain that ${nameOf(inv.buyer)} did not pay by the `
+        + 'due date and the grace period. It cannot be undone. The buyer can still repay you afterwards.',
+        'Mark default',
+      );
+      if (!ok) return;
       await App.wallet();
       await App.send('Mark default', App.state.contracts.market.methods.markDefault(inv.tokenId));
       await load();
@@ -73,9 +79,9 @@ App.start(async () => {
         <td>${App.party(inv.buyer)}</td>
         <td class="num">${App.money(inv.faceValue)}</td>
         <td class="num">${App.money(inv.askPrice)}</td>
-        <td class="num">${App.pct(inv.discountPct)}</td>
+        <td class="num wide-only">${App.pct(inv.discountPct)}</td>
         <td class="num">${App.apr(App.yieldApr(inv, now))}</td>
-        <td class="nowrap">${App.date(inv.dueAt)}${pastDue ? ' <span class="badge defaulted">past due</span>' : ''}</td>
+        <td class="nowrap">${App.date(inv.dueAt)}${pastDue ? '<br><span class="badge defaulted">past due</span>' : ''}</td>
         <td><div class="actions">
           <a role="button" class="secondary outline" href="${App.invoiceUrl(inv)}">Review</a>
           ${fundCell}
