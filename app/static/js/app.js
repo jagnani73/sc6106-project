@@ -131,14 +131,20 @@ const App = (() => {
 
   async function signIn() {
     if (!hasWallet()) throw new Error('MetaMask is not installed. Install it from metamask.io, then reload this page.');
-    const account = await connect(await pickAccount());
-    const { message } = await api('/auth/nonce', { method: 'POST', body: { address: account } });
-    const signature = await window.ethereum.request({
-      method: 'personal_sign',
-      params: [state.web3.utils.utf8ToHex(message), account],
-    });
-    state.me = await api('/auth/verify', { method: 'POST', body: { signature } });
-    return state.me;
+    // The account picker makes MetaMask emit accountsChanged; the handler in start() must not reload mid sign-in.
+    state.signingIn = true;
+    try {
+      const account = await connect(await pickAccount());
+      const { message } = await api('/auth/nonce', { method: 'POST', body: { address: account } });
+      const signature = await window.ethereum.request({
+        method: 'personal_sign',
+        params: [state.web3.utils.utf8ToHex(message), account],
+      });
+      state.me = await api('/auth/verify', { method: 'POST', body: { signature } });
+      return state.me;
+    } finally {
+      state.signingIn = false;
+    }
   }
 
   async function signOut() {
@@ -350,7 +356,13 @@ const App = (() => {
       }
       await renderWallet();
       if (hasWallet()) {
-        window.ethereum.on?.('accountsChanged', () => window.location.reload());
+        window.ethereum.on?.('accountsChanged', (accounts) => {
+          if (state.signingIn) return;
+          // Keep the page if the signed-in wallet is still connected: the app keeps acting as that wallet.
+          const connected = (accounts || []).map((a) => a.toLowerCase());
+          if (state.me && connected.includes(state.me.wallet)) return;
+          window.location.reload();
+        });
         window.ethereum.on?.('chainChanged', () => window.location.reload());
       }
       if (onReady) await onReady();
