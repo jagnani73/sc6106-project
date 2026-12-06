@@ -1,3 +1,45 @@
 \section{Security Analysis}\label{sec:security}
 
-	extbf{TODO:} draft this section.
+\subsection{Threat model}
+
+The analysis uses the STRIDE categories, as a published threat analysis of blockchain invoice factoring does\autocite{gross2024threat}. That study found 40 distinct threats and rated the admin and member nodes as the most severe. InvoiceChain therefore limits what any admin can do on-chain. Table~\ref{tab:threats} lists the main threats and the controls against them.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Main threats and controls}
+  \label{tab:threats}
+  \begin{tabularx}{\linewidth}{@{}p{2.1cm}p{4.6cm}X@{}}
+    \toprule
+    \textbf{Category} & \textbf{Threat} & \textbf{Control} \\
+    \midrule
+    Spoofing & A fake company, or one company with several wallets & The verifier registers one wallet per UEN; keys use UEN hashes, not wallets \\
+     & A replayed or forged sign-in & One-time nonce; the message binds address, domain and chain id; the server recovers the signer \\
+    Tampering & Double financing of one invoice & Invoice key and document key, one live invoice each \\
+     & A swapped invoice document & The browser recomputes the document hash and compares it with the registry \\
+     & An admin or a contract changes an invoice status or moves a token & Only the market may call the status hooks; the market link is set once; direct transfers revert \\
+     & A relist at a higher price between signing and execution & \code{fundInvoice} takes a \code{maxPrice} \\
+     & An admin changes the fee or grace period after listing & Both values are fixed in the listing \\
+    Repudiation & A buyer denies that it accepted a debt & The buyer's confirmation is a signed transaction from its verified wallet \\
+    Information disclosure & A competitor reads invoice documents & Documents stay off-chain; the API serves them only to the parties and, for listed invoices, to verified financiers \\
+    Denial of service & A pause or a suspension blocks repayment & Repayment ignores the pause and the buyer's suspension \\
+    Elevation of privilege & A supplier or buyer funds its own invoice & \code{fundInvoice} reverts with \code{SelfDealing} \\
+     & A non-financier or suspended company funds or lists & Role and status checks on every call \\
+     & Reentrancy through a token callback & Checks-effects-interactions and \code{nonReentrant} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Off-chain controls}
+
+The server is not trusted with funds: it holds no key and cannot sign a transaction. It is trusted with confidential documents, so it applies standard web controls. Writes from other sites are blocked by an origin check, and the session cookie is HTTP-only, same-site and, in production, secure. Uploads are checked by their file signature. Responses forbid framing by other sites and content-type sniffing. The indexer accepts only logs from the deployed contract addresses, read from its own node.
+
+\subsection{Residual risks}
+
+Some risks remain by design, and Section~\ref{sec:constraints} discusses how a production system would reduce them.
+\begin{itemize}
+  \item \textbf{Trusted verifier.} The verifier decides which wallet belongs to which company. A compromised verifier key could register a fake company. A production system would use a multi-signature wallet and check UENs against the ACRA register.
+  \item \textbf{Collusion and modified duplicates.} The registry catches exact duplicates only. A supplier can change the invoice number and the document to create a new key. The buyer confirmation stops this unless the buyer colludes. Collusion is then traceable to two verified companies, but it is not prevented. This is a form of the oracle problem: a contract cannot check facts outside the chain\autocite{caldarelli2021oracle}.
+  \item \textbf{Public amounts.} Amounts, due dates and company names are public on-chain. The invoice number hash is not salted, so a guessable number such as \code{INV-0042} can be found by trial. The design is pseudonymous, not private.
+  \item \textbf{Chain reorganisations.} The server applies a reported transaction as soon as it is mined. The log scan waits two blocks, but a deeper reorganisation could leave a stale record in the database. The chain itself stays correct, and every action is simulated against the chain before it is sent.
+\end{itemize}

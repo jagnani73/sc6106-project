@@ -1,3 +1,12 @@
 \section{Conclusion and Future Work}\label{sec:conclusion}
 
-	extbf{TODO:} draft this section.
+InvoiceChain shows that a public blockchain can give competing lenders one neutral record of which invoices are already financed. Two keys, built from the companies' verified UENs, the invoice number and the document hash, stop exact duplicates before and during registration. The buyer's on-chain confirmation closes most of the remaining gap. Funding and payment happen in one transaction, and repayment always reaches the current holder of the invoice token. The full stack runs on Sepolia: three contracts, a Flask API with an event indexer, a PostgreSQL database and a MetaMask-based interface. The tests and scenarios meet the duplicate, confirmation, settlement and cost indicators.
+
+The main limits are a trusted verifier, public amounts, and an untested user experience. Future work should:
+\begin{enumerate}
+  \item run a user study with SMEs, buyers and lenders, with the SUS and TAM questionnaires;
+  \item replace the single verifier with a multi-signature wallet, and check UENs against the ACRA register;
+  \item settle in a regulated Singapore-dollar stablecoin, and move to a layer-2 network to cut cost;
+  \item reduce on-chain storage per invoice, because EIP-8037 makes new state expensive;
+  \item hide amounts and trading partners, for example with salted commitments or a privacy layer.
+\end{enumerate}

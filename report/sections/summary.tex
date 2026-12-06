@@ -1,3 +1,7 @@
 \section{Executive Summary}\label{sec:summary}
 
-	extbf{TODO:} draft this section.
+Small suppliers in Singapore sell on credit and often wait past the due date to be paid. Invoice financing turns their receivables into cash, but it depends on trust that each invoice is real and financed only once. Double financing breaks that trust: a supplier pledges one invoice to several lenders, who cannot see each other's books. The 2020 collapses of Singapore commodity traders, with billions of dollars of bank exposure, showed the cost of this blind spot.
+
+InvoiceChain is a decentralised application for invoice financing on Ethereum. A verifier links each company wallet to its UEN. Each invoice becomes an ERC-721 token, and the registry rejects any second live invoice with the same supplier, buyer and invoice number, or with the same document. The buyer confirms each invoice on-chain before it can be financed. A verified financier then funds it in one transaction, which pays the supplier and moves the token to the financier. The buyer repays the token holder by the due date.
+
+The system runs on the Sepolia test network, with a Flask API, a PostgreSQL database and a MetaMask interface. \nContractTests{} contract tests and \nApiTests{} API tests pass. Scenario tests show that exact duplicates and unconfirmed invoices cannot be financed. One invoice lifecycle uses about 760,000 gas, or about US\$0.31 at mainnet prices of 6 December 2026, under the older gas schedule. The main limits are a trusted verifier, public amounts and the lack of a user study, which is the next step.

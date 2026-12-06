@@ -1,3 +1,47 @@
 \section{Stakeholders and Existing Solutions}\label{sec:stakeholders}
 
-	extbf{TODO:} draft this section.
+\subsection{Stakeholder analysis}
+
+Table~\ref{tab:stakeholders} lists the parties in an invoice-financing transaction, their pain points today and what InvoiceChain gives them. The primary users are the supplier, the buyer and the financier. The platform verifier is an operator role. Regulators and auditors do not use the system, but they set its constraints.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Stakeholders, current pain points and what InvoiceChain offers}
+  \label{tab:stakeholders}
+  \begin{tabularx}{\linewidth}{@{}p{2.3cm}XX@{}}
+    \toprule
+    \textbf{Stakeholder} & \textbf{Pain points today} & \textbf{What InvoiceChain offers} \\
+    \midrule
+    Supplier (SME) & Waits for payment on credit terms, often past the due date\autocite{atradius2026sg}. Lenders ask for documents and checks again for each facility. Honest SMEs pay for the fraud risk of others. & Lists a buyer-confirmed invoice and receives tSGD in the same transaction that a financier funds it. One verified identity serves all financiers. \\
+    Buyer (large firm) & Receives verification calls from several lenders. Risks paying the wrong party after an invoice is sold. & Confirms or rejects each invoice once, on-chain. Repays the contract, which pays the current token holder. \\
+    Financier (bank or non-bank lender) & Cannot see other lenders' books, so cannot detect double financing. Manual checks cost time. & Funds only invoices that the registry holds once and that the buyer confirmed. Receives the invoice token as proof of ownership. \\
+    Platform verifier & Must link each wallet to a real company, and must not become a single point of fraud. & Registers companies by Unique Entity Number (UEN), one wallet per UEN, and suspends companies when needed. Cannot move invoices or funds. \\
+    Regulators (MAS, ACRA) & Need traceable flows and controls against fraud and money laundering. & An immutable audit trail of each invoice, with every party identified by a verified UEN. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Existing solutions and their limits}
+
+Table~\ref{tab:existing} compares the main alternatives. Each one solves part of the problem, but none gives all lenders, including non-banks, one shared and neutral view of invoice ownership.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Existing solutions compared with InvoiceChain}
+  \label{tab:existing}
+  \begin{tabularx}{\linewidth}{@{}p{3.3cm}XX@{}}
+    \toprule
+    \textbf{Solution} & \textbf{Strength} & \textbf{Limit} \\
+    \midrule
+    Bank factoring and digital lenders\autocite{gxs,lendela2026} & Mature products, regulated lenders & Each lender checks duplicates in its own book only \\
+    ABS Trade Finance Registry\autocite{gtr2023tfr} & Cross-bank duplicate check on document hashes & Banks only; one central operator; no ownership record \\
+    Electronic transferable records (ETA 2021)\autocite{mddi2021eta} & Legal basis for digital trade documents & A legal framework, not a duplicate check \\
+    Bank consortium networks (we.trade, Marco Polo, Contour)\autocite{gtr2022wetrade,gtr2023marcopolo,gtr2023contour} & Shared ledger among member banks & Closed after their shareholders stopped funding them \\
+    Research prototypes\autocite{guerar2020fraud,mohammadzadeh2021invoice} & Public-chain registries with off-chain documents & No buyer confirmation step, or no settlement in the same system \\
+    \midrule
+    \textbf{InvoiceChain} & Public registry, buyer confirmation, tokenised ownership and settlement in one flow & Exact duplicates only; trusted verifier; amounts are public (Section~\ref{sec:constraints}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

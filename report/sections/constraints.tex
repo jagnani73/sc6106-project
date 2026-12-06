@@ -1,3 +1,29 @@
 \section{Constraints, Ethics and Adoption}\label{sec:constraints}
 
-	extbf{TODO:} draft this section.
+This section discusses what would change between the prototype and a production service. The regulatory points are an engineering reading of public sources, not legal advice. A real service would need confirmation from counsel.
+
+\subsection{Regulatory implications}
+
+\begin{itemize}
+  \item \textbf{Settlement asset.} tSGD is a test token with no value. A production service would settle in a regulated Singapore-dollar stablecoin or through bank transfers. MAS has a framework for single-currency stablecoins issued in Singapore, with rules on reserves, capital and redemption at par\autocite{mas2023stablecoin}. MAS has also widened the scope of regulated digital payment token services\autocite{mas2024psa}. Issuing a token or transferring it for others could therefore need a licence.
+  \item \textbf{Legal status of the token.} The Electronic Transactions Act now recognises electronic transferable records\autocite{mddi2021eta}. It is not certain that a plain trade invoice qualifies. Until that is settled, the token is evidence of a financing agreement, and the legal assignment of the debt still needs an agreement off-chain.
+  \item \textbf{Personal data.} Documents, invoice numbers and contact emails stay off-chain, where they can be corrected or deleted, as data protection law expects. Only hashes and company-level data go on-chain. A sole proprietorship's registered name can contain a personal name, so the on-chain company name should become a hash or a reference in production.
+  \item \textbf{Know-your-customer checks.} The verifier role is where customer due diligence and anti-money-laundering checks would take place. The prototype records only the UEN.
+\end{itemize}
+
+\subsection{Ethical concerns}
+
+\begin{itemize}
+  \item \textbf{Commercial confidentiality.} Amounts, due dates and the identities of trading partners are visible to anyone. A competitor could learn who supplies whom. Private transactions or a permissioned layer would reduce this, at the cost of some neutrality.
+  \item \textbf{Concentration of power.} The verifier can exclude a company from the market. Clear criteria, an appeal path and a multi-signature verifier would limit misuse.
+  \item \textbf{Exclusion.} SMEs without digital skills or a wallet cannot take part. A production service would need custodial or bank-integrated wallets, which reintroduce trusted parties.
+\end{itemize}
+
+\subsection{Barriers to adoption}
+
+\begin{itemize}
+  \item \textbf{Network effects.} The registry protects lenders only if most lenders use it. The bank consortia of Section~\ref{sec:problem} closed for lack of a funding sponsor and of enough users\autocite{gtr2022wetrade,gtr2023marcopolo,gtr2023contour}. A public chain removes the need for a consortium to run the ledger, but a sponsor must still drive onboarding.
+  \item \textbf{Buyer participation.} The design depends on buyers who confirm invoices. Buyers gain fewer verification calls and a clear payee, but they must still act. Research confirms that blockchain supply-chain finance succeeds only with the cooperation of all actors, good data and legal reform\autocite{ioannou2022blockchain}.
+  \item \textbf{Integration.} Lenders would need the registry check inside their existing systems. A link to the existing bank registry\autocite{gtr2023tfr} and to e-invoicing networks would help adoption.
+  \item \textbf{Cost and volatility.} Gas is paid in ETH, whose price varies. A layer-2 network or fee sponsorship would make costs low and predictable for SMEs.
+\end{itemize}

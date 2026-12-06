@@ -1,3 +1,106 @@
 \section{Testing and Evaluation}\label{sec:evaluation}
 
-	extbf{TODO:} draft this section.
+\subsection{Automated tests}
+
+The project has two automated test suites. Both pass on the final code.
+\begin{itemize}
+  \item \textbf{Contract tests.} \nContractTests{} unit tests in the Remix \code{\_test.sol} format cover the token, the registry and the market. Helper contracts act as separate suppliers, buyers and financiers, so each test calls the contracts from the right role. The tests run in the Remix plugin and in the command-line runner.
+  \item \textbf{API tests.} \nApiTests{} pytest tests cover sign-in, onboarding, invoice drafts, access control, the indexer and the log scan. A fake chain feeds events to the indexer, including late, repeated and out-of-order events. The suite uses SQLite by default and PostgreSQL when a test database URL is set.
+\end{itemize}
+
+\subsection{Scenario-based evaluation}
+
+Table~\ref{tab:scenarios} evaluates the design against fraud and failure scenarios. Each scenario maps to the automated tests that execute it. Scenarios that need chain time to pass, such as a default, were also run in the browser on a local chain whose clock the test moved forward.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Scenario results. All listed tests pass.}
+  \label{tab:scenarios}
+  \begin{tabularx}{\linewidth}{@{}p{0.5cm}Xp{2.2cm}p{4.3cm}@{}}
+    \toprule
+    \textbf{No.} & \textbf{Scenario} & \textbf{Result} & \textbf{Evidence (tests)} \\
+    \midrule
+    S1 & Honest lifecycle: register, confirm, list, fund, repay & Completed; payments correct & \code{fundsInvoiceAndPaysSupplier}, API full lifecycle \\
+    S2 & Same supplier, buyer and invoice number again & Rejected & \code{blocksDuplicateInvoiceNumber} \\
+    S3 & Same document under a new invoice number & Rejected & \code{blocksDuplicateDocument} \\
+    S4 & Invoice number with other letter case or spaces & Rejected (normalised) & API number normalisation \\
+    S5 & New number and new document for the same goods & Accepted by registry; cannot be listed unless the buyer confirms & \code{unconfirmedInvoiceCannotBeListed}, \code{rejectionFreesTheKey} \\
+    S6 & A rival registers a supplier's document first & No effect on the supplier & \code{documentKeysArePerSupplier} \\
+    S7 & Supplier or buyer funds its own invoice & Rejected & \code{buyerCannotFundOwnDebt} \\
+    S8 & A non-financier or unverified company funds & Rejected & \code{nonFinancierCannotFund}, \code{unverifiedFinancierCannotFund} \\
+    S9 & Ask price raised after the financier signed & Rejected & \code{respectsMaxPrice} \\
+    S10 & Admin changes the fee after listing & Old terms apply & \code{termsAreFixedAtListing} \\
+    S11 & Buyer suspended & Listing and funding blocked; repayment allowed & \code{suspendedBuyerBlocksListingAndFunding}, \code{suspendedBuyerCanStillRepay} \\
+    S12 & Market paused & Funding blocked; repayment allowed & \code{pauseBlocksFunding}, \code{repaymentWorksWhilePaused} \\
+    S13 & Default before the due date, or by a non-holder & Rejected & \code{cannotDefaultBeforeDueDate}, \code{onlyHolderCanDefault} \\
+    S14 & A settled invoice registered again & Rejected & \code{settledInvoiceCannotBeReregistered} \\
+    S15 & Direct token transfer outside the market & Rejected & \code{blocksDirectTransfers} \\
+    S16 & Events arrive late, twice or out of order & Database matches the chain & API out-of-order rebuild and double-apply tests \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{User-interface testing}
+
+The pages were tested end to end in Chrome against a local chain. A debug-only test wallet stood in for MetaMask, so that each role could act from its own account. The run onboarded five companies and exercised every action of every role. It also covered pausing, suspending a buyer, removing a financier role, transactions sent from outside the app, a default after the chain clock was moved forward, and repayment after default. Input checks covered oversized and mislabelled documents, future issue dates and the largest face value. The layout was checked at 375~px, 768~px and desktop widths.
+
+The run found no server errors and no console errors. It did find defects in how the pages guide the user, for example a funding approval sent before the market's pause was checked, and an overdue check that used the browser clock instead of chain time. It also found one gap in the duplicate rule: invoice numbers that differed only in separators, such as \code{INV-2026-003} and \code{INV2026003}, produced different keys. The API now removes separators before it hashes the number. \todo{confirm after the fix round that every defect is fixed, and re-run the flows}
+
+\subsection{Gas and cost}
+
+Table~\ref{tab:gas} gives the gas used by each transaction of one invoice lifecycle. The figures come from a local test chain, which uses the gas schedule from before EIP-8037\autocite{eip8037}. The cost column prices them at the Ethereum mainnet gas price of 0.289 gwei and an ETH price of US\$1,425.80, both read on 6 December 2026\autocite{etherscanGas}.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Gas per transaction for one invoice lifecycle (local chain) and mainnet cost}
+  \label{tab:gas}
+  \begin{tabular}{@{}llrr@{}}
+    \toprule
+    \textbf{Transaction} & \textbf{Signed by} & \textbf{Gas used} & \textbf{Cost (US\$)} \\
+    \midrule
+    \code{createInvoice} & Supplier & 267,664 & 0.110 \\
+    \code{confirmInvoice} & Buyer & 31,104 & 0.013 \\
+    \code{listInvoice} & Supplier & 106,809 & 0.044 \\
+    \code{approve} & Financier & 46,390 & 0.019 \\
+    \code{fundInvoice} & Financier & 188,964 & 0.078 \\
+    \code{approve} & Buyer & 46,390 & 0.019 \\
+    \code{repayInvoice} & Buyer & 72,863 & 0.030 \\
+    \midrule
+    \textbf{Total} & & \textbf{760,184} & \textbf{0.313} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Sepolia now applies EIP-8037, which charges 1,530 gas for each byte of new state, including deployed code\autocite{eip8037}. The same contracts used 6.8 times more gas to deploy on Sepolia (34,412,709) than on the local chain (5,024,783). Transactions that create storage, such as \code{createInvoice}, will also cost more under this rule, so Table~\ref{tab:gas} is a lower bound. \todo{add the Sepolia gas per transaction from the MetaMask walkthrough}
+
+\subsection{Impact against the success indicators}
+
+Table~\ref{tab:impact} compares the results with the indicators of Section~\ref{sec:requirements}.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Results against the success indicators}
+  \label{tab:impact}
+  \begin{tabularx}{\linewidth}{@{}p{3.4cm}p{2.6cm}X@{}}
+    \toprule
+    \textbf{Indicator} & \textbf{Result} & \textbf{Comment} \\
+    \midrule
+    Exact duplicates rejected & 100\% (S2--S4, S14) & Before signing in the API, and on-chain as a final check \\
+    Financing without buyer confirmation & Never (S5) & Modified duplicates depend on the buyer (Section~\ref{sec:security}) \\
+    Funding to supplier payment & Same transaction & One block, about 12 seconds on Sepolia. Lenders report 24--48 hours from approval to funding\autocite{lendela2026}, but that time also covers their credit decision, which InvoiceChain leaves to the financier \\
+    On-chain cost per lifecycle & US\$0.31 (lower bound) & Well under one percent of one month's fee on a S\$10,000 invoice at 0.7\% per month\autocite{gxs} \\
+    Transparency & Met (S16) & Every state change is an event, and the database rebuilds from events \\
+    Custody risk & Met & The market forwards each payment directly from payer to payee \\
+    Usability (SUS) & Not measured & See below \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+On a layer-2 network, the cost would fall further: on 6 December 2026, the median transaction on Base or Arbitrum One cost US\$0.0014, against US\$0.0549 on Ethereum\autocite{growthepie}.
+
+\subsection{Limits of the evaluation}
+
+The evaluation uses automated tests, scenarios and measured gas. It does not yet include feedback from real SMEs, buyers or lenders, so the usability and adoption claims are untested. The next step is a study with representative users, who complete the lifecycle tasks and then answer the System Usability Scale\autocite{brooke1996} and the Technology Acceptance Model questionnaire\autocite{davis1989}. The time and cost results also exclude the off-chain work that a lender still does, such as the credit assessment of the buyer.

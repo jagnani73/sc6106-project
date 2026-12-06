@@ -1,3 +1,65 @@
 \section{Implementation}\label{sec:implementation}
 
-	extbf{TODO:} draft this section.
+Table~\ref{tab:stack} lists the technology stack. The source code, setup instructions and deployment guide are in the project repository\autocite{repo}.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Technology stack}
+  \label{tab:stack}
+  \begin{tabularx}{\linewidth}{@{}p{2.6cm}X@{}}
+    \toprule
+    \textbf{Layer} & \textbf{Technology} \\
+    \midrule
+    Smart contracts & Solidity 0.8.28 (optimiser on, 200 runs), OpenZeppelin Contracts 5.6.1, Remix unit tests \\
+    Network & Ethereum Sepolia test network \\
+    Backend & Python 3.13, Flask 3.1, Flask-SQLAlchemy, Flask-Migrate (Alembic), web3.py 8 \\
+    Database & PostgreSQL on Render in production, SQLite for development and tests \\
+    Frontend & Jinja templates, plain JavaScript, web3.js 4.16, Pico CSS 2, MetaMask \\
+    Hosting & Render Blueprint: one web service (gunicorn) and one PostgreSQL database \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Smart contracts}
+
+Each failure has a custom error with arguments, for example \code{DuplicateInvoice(existingTokenId)} or \code{PriceAboveMax(price, maxPrice)}. The frontend decodes these errors and shows a plain-language reason. Each state change emits an event, which is the only input of the backend indexer. The market follows the checks-effects-interactions pattern: it updates the listing and the registry status before it calls the token contract. The funding and repayment functions also use OpenZeppelin \code{ReentrancyGuard}. A listing stores the fee rate and the grace period that apply when it is created, so a later admin change cannot alter agreed terms. Pausing the market blocks new listings and funding, but never repayment (NFR3).
+
+\subsection{Backend and indexer}
+
+The backend has three jobs: it serves the pages, it keeps the off-chain data, and it mirrors the chain state.
+\begin{itemize}
+  \item \textbf{Wallet sign-in.} The server issues a one-time nonce. The browser asks MetaMask to sign a message in the Sign-In with Ethereum format, which binds the address, the domain and the chain id. The server recovers the signer from the signature and starts a session. A signature costs no gas.
+  \item \textbf{Invoice drafts.} The supplier uploads the invoice and its document. The server checks the file type by its first bytes, normalises the invoice number, computes the hashes and checks both duplicate keys against the registry \emph{before} the supplier signs. A duplicate is reported at once and costs no gas.
+  \item \textbf{Indexer.} After each transaction, the browser sends the hash to \code{POST /api/tx}. The server reads the receipt from its own node and applies only logs that the deployed contracts emitted, so a client cannot inject events. A background log scan catches transactions sent outside the app, for example from Remix. Each event is applied once, and an event that arrives after a later event of the same invoice triggers a replay of that invoice's events in chain order (NFR1).
+  \item \textbf{Access control.} The API returns a document and its invoice number only to the supplier, the buyer, the financier that funded the invoice and the platform admins. While the invoice is listed, verified financiers can also read them, so that they can assess it (SR4).
+\end{itemize}
+
+Two custom column types give the same behaviour on SQLite and PostgreSQL (NFR4): exact decimals with 18 places for token amounts, and time-zone-aware timestamps.
+
+\subsection{Frontend}
+
+Each page script uses one shared module for the wallet, the API and formatting. Before each wallet prompt, the module simulates the transaction with \code{eth\_call}, estimates the gas, and shows a confirmation dialog with the effect of the action. It refuses to send when MetaMask is on another account than the signed-in session. The pages load web3.js and Pico CSS from a content delivery network with Subresource Integrity hashes, and escape every dynamic value before it enters the page.
+
+\subsection{Deployment}
+
+A deployment script deploys the three contracts to Sepolia, links the market, checks the roles and links on-chain, and records the addresses. It runs a dry run by default, refuses any network other than Sepolia, and caps the fee it will pay. Table~\ref{tab:deployment} gives the deployment of 6 December 2026. The four transactions used 34,412,709 gas and cost 0.000093 Sepolia ETH.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Sepolia deployment (chain id 11155111)}
+  \label{tab:deployment}
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    \textbf{Contract} & \textbf{Address} & \textbf{Gas used} \\
+    \midrule
+    \code{TestSGD} & \code{0xdABEC049c5323cBAC5892810d9b2d3eEf022fCB1} & 3,747,000 \\
+    \code{InvoiceRegistry} & \code{0x29Af793FC8d7ceCf254c6FA15172666e27184168} & 17,926,569 \\
+    \code{InvoiceMarket} & \code{0x1b6EfBd1456a8b8F1e60B3A05C05D03437B0A0F1} & 12,609,414 \\
+    \code{setMarket} transaction & & 129,726 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The web app deploys to Render from a Blueprint file. The start command applies the database migrations and then starts gunicorn. The public URL is \todo{add the Render URL after deployment}.

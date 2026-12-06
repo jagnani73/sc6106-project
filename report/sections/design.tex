@@ -1,13 +1,42 @@
 \section{System Design}\label{sec:design}
 
-\textbf{TODO:} draft the design text around these figures.
+\subsection{Architecture}
+
+Figure~\ref{fig:architecture} shows the three tiers of InvoiceChain. The browser runs the user interface and talks to MetaMask, which holds the user's keys. Every state change is a transaction that the user signs in MetaMask and sends to Sepolia directly. The Flask server never holds a key (SR1). It reads transaction receipts and contract logs, and it keeps an off-chain copy of the chain state in PostgreSQL, together with the data that must not go on-chain.
 
 \begin{figure}[htbp]
   \centering
-  \resizebox{\linewidth}{!}{\input{figures/architecture}}
+  \resizebox{0.92\linewidth}{!}{\input{figures/architecture}}
   \caption{System architecture. Users sign every state change in MetaMask; the server only reads the chain.}
   \label{fig:architecture}
 \end{figure}
+
+The split between on-chain and off-chain data follows one rule: the chain holds what parties must agree on, and the database holds what must stay confidential or what only speeds up the pages.
+\begin{itemize}
+  \item \textbf{On-chain:} company registrations, invoice tokens and their owners, invoice status, amounts and due dates, listings, and all tSGD payments.
+  \item \textbf{Off-chain:} invoice documents, invoice numbers, descriptions, contact emails, and a cache of indexed events for fast queries.
+  \item \textbf{Link between them:} the registry stores the keccak-256 hash of the document and of the invoice number. Anyone with the document can recompute the hash and compare it with the registry (FR7). This follows the hash-anchoring design of earlier work\autocite{guerar2020fraud}.
+\end{itemize}
+
+\subsection{Smart contracts}
+
+The system uses three contracts, built on OpenZeppelin Contracts 5.6.1\autocite{ozcontracts}:
+\begin{itemize}
+  \item \code{TestSGD} is an ERC-20 token\autocite{erc20} that stands in for a Singapore-dollar stablecoin. A faucet gives each wallet 100,000 tSGD per day for testing. It has no value.
+  \item \code{InvoiceRegistry} holds the company registry and records each invoice as an ERC-721 token\autocite{erc721}. A token suits a receivable: it is unique, it has one owner at a time, and the owner is the party that receives the repayment. The registry enforces the duplicate rules and the invoice state machine.
+  \item \code{InvoiceMarket} handles listing, funding, repayment and default, and charges a platform fee. It calls hooks on the registry to change an invoice's status and owner.
+\end{itemize}
+
+The two main contracts interact in both directions: the market reads invoices and company status from the registry, and the registry accepts status changes only from the market. The admin links them once with \code{setMarket}; nobody can change the link later (SR2). Roles use OpenZeppelin \code{AccessControl}: \code{VERIFIER\_ROLE} manages companies, \code{PAUSER\_ROLE} pauses the market, and \code{DEFAULT\_ADMIN\_ROLE} changes the fee, the treasury and the grace period.
+
+\paragraph{Duplicate keys.} The registry computes two keys for each new invoice:
+\begin{align*}
+  \text{invoiceKey} &= \operatorname{keccak256}(\text{supplierUenHash},\ \text{buyerUenHash},\ \text{invoiceNumberHash})\\
+  \text{documentKey} &= \operatorname{keccak256}(\text{supplierUenHash},\ \text{documentHash})
+\end{align*}
+Each key can back only one live invoice. A second \code{createInvoice} with a used key reverts with \code{DuplicateInvoice} or \code{DuplicateDocument} and names the existing token (FR2). The keys use the companies' UEN hashes, not their wallets, so a supplier cannot escape the check with a second wallet. The document key includes the supplier's UEN, so a rival company cannot block a supplier by registering the same document hash first. A key is released only when the buyer rejects the invoice or the supplier cancels it before listing. A financed or repaid invoice keeps its keys forever.
+
+\paragraph{Invoice lifecycle.} Figure~\ref{fig:states} shows the states and the role that may cause each transition. The registry checks every transition, also when the market calls it. The buyer confirmation is the key control: the registry cannot detect a forged invoice with a new number and a new document, but the buyer can refuse to confirm a debt that it does not owe (FR3).
 
 \begin{figure}[htbp]
   \centering
@@ -16,16 +45,44 @@
   \label{fig:states}
 \end{figure}
 
+\paragraph{Contract interaction.} Figure~\ref{fig:sequence} shows one financing cycle. Funding is atomic: in one transaction, the market marks the invoice as funded, moves the token to the financier, and transfers the ask price less the fee to the supplier and the fee to the treasury. The market never holds tokens, so a fault in it cannot lock user funds. Repayment pays the current owner of the token, so the buyer does not need to know who financed the invoice.
+
 \begin{figure}[htbp]
   \centering
-  \resizebox{\linewidth}{!}{\input{figures/sequence}}
+  \resizebox{0.88\linewidth}{!}{\input{figures/sequence}}
   \caption{Contract interactions in one financing cycle. Solid arrows are transactions that a user signs in MetaMask. Dashed arrows are internal calls by \code{InvoiceMarket}; the token transfers use \code{SafeERC20}.}
   \label{fig:sequence}
 \end{figure}
 
+\subsection{Process flow}
+
+Figure~\ref{fig:process} shows the business process across the four roles. A company is verified once and can then act as supplier, buyer or financier on any number of invoices. After verification, the normal path takes seven user transactions: register, confirm, list, approve, fund, approve and repay. The page skips an approval when the existing allowance already covers the amount.
+
 \begin{figure}[htbp]
   \centering
-  \resizebox{\linewidth}{!}{\input{figures/datamodel}}
+  \resizebox{\linewidth}{!}{\input{figures/process}}
+  \caption{Process flow across the roles. Dashed arrows are the rejection and default paths.}
+  \label{fig:process}
+\end{figure}
+
+\subsection{Data model}
+
+Figure~\ref{fig:datamodel} shows the off-chain tables and the on-chain records that they mirror. The \code{chain\_events} table stores each applied event once, keyed by transaction hash and log index, so the indexer can receive the same event twice without effect (NFR1). The \code{invoices} table holds both drafts (uploaded but not yet registered) and registered invoices, which carry their token id. The \code{duplicate\_attempts} table counts rejected duplicate uploads for the impact figures.
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{0.85\linewidth}{!}{\input{figures/datamodel}}
   \caption{Data model: off-chain tables and the on-chain records they mirror.}
   \label{fig:datamodel}
+\end{figure}
+
+\subsection{User interface}
+
+Figure~\ref{fig:uiflow} shows the pages and how a user moves between them. Each role has one page with the actions that the role may take. Before each wallet prompt, the page simulates the transaction and explains a failed check in plain language (UR1). After each transaction, the page reports the hash to the server and refreshes from the indexed data.
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{\input{figures/uiflow}}
+  \caption{User-interface flow. Orange: verifier; blue: supplier and buyer; green: financier.}
+  \label{fig:uiflow}
 \end{figure}

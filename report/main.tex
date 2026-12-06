@@ -1,7 +1,7 @@
 \documentclass[11pt,a4paper]{article}
 
 % ---------------------------------------------------------------- layout and fonts
-\usepackage[margin=2.2cm]{geometry}
+\usepackage[margin=2cm]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{microtype}
@@ -11,6 +11,7 @@
 \titlespacing*{\subsection}{0pt}{0.9em}{0.3em}
 
 % ---------------------------------------------------------------- content
+\usepackage{amsmath}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{tabularx}
@@ -41,6 +42,12 @@
 % ---------------------------------------------------------------- project macros
 \newcommand{\tsgd}{tSGD}
 \newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fcode}[1]{{\fontsize{6}{7}\selectfont\ttfamily #1}}  % code inside small diagram boxes
+% Measured test counts; update after each test run.
+\newcommand{\nContractTests}{46}
+\newcommand{\nApiTests}{66}
+% Open items. Remove every \todo before submission.
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
 
 \title{InvoiceChain: Invoice Financing Without Double Financing}
 \date{December 2026}
@@ -49,8 +56,9 @@
 
 \input{sections/titlepage}
 
+\setcounter{tocdepth}{1}
 \tableofcontents
-\clearpage
+\vspace{1.5em}
 
 \input{sections/summary}
 \input{sections/problem}

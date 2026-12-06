@@ -1,3 +1,55 @@
 \section{Problem Statement and Evidence}\label{sec:problem}
 
-	extbf{TODO:} draft this section.
+\subsection{Small suppliers wait to be paid}
+
+Small and medium-sized enterprises (SMEs) sell to larger buyers on credit terms. The supplier delivers the goods, issues an invoice and waits weeks for payment. During that wait, the supplier must still pay wages, rent and its own suppliers. A receivable is an asset, but it is not cash.
+
+The evidence shows that this gap is large and persistent:
+\begin{itemize}
+  \item The Asian Development Bank estimates the global trade-finance gap at US\$2.5 trillion in 2025, about 10\% of global trade\autocite{adb2026tfgap}. In the same survey, banks rejected 41\% of trade-finance applications from SMEs.
+  \item The International Finance Corporation estimates that micro, small and medium enterprises in developing economies face a US\$4 trillion finance gap\autocite{ifc2026msme}.
+  \item In Singapore, SMEs were 369,500 of the 371,000 enterprises in 2025 (99.6\%)\autocite{singstat2025sme}. Calculated from the same table, they employed about 69\% of the workforce and produced about 46\% of nominal value added.
+  \item Atradius reports that about half of business-to-business (B2B) sales in Singapore are made on credit. Around four in five companies report delayed B2B payments, and nearly one third of receivables are overdue\autocite{atradius2026sg}. Across Asia, overdue invoices affect 44\% of B2B credit sales\autocite{atradius2025asia}.
+\end{itemize}
+
+\subsection{Invoice financing is the usual remedy}
+
+In invoice financing (also called factoring or invoice discounting), the supplier sells or pledges a receivable to a financier. The financier pays most of the invoice value at once, at a discount, and collects the full amount from the buyer later. The market is large: global factoring turnover passed EUR~4 trillion in 2025, and Singapore was one of the Asian markets with double-digit growth\autocite{gtr2026fci}. In Singapore, a digital bank offers invoice financing from 0.7\% per month with an advance of up to 80\% of the invoice value\autocite{gxs}. A loan broker reports advances of 70--90\% and funding within 24--48 hours of approval\autocite{lendela2026}.
+
+\subsection{Double financing breaks the trust that financing needs}
+
+A financier pays for a receivable that it cannot see directly. It must trust that the invoice is real, that the buyer owes the money, and that nobody else has already financed the same invoice. The third check is the hardest. Each lender sees only its own book, so a supplier can pledge one invoice to several lenders, and no single lender can detect it. This fraud is called \emph{double financing}.
+
+The 2020 collapse of several Singapore commodity traders showed the scale of the risk:
+\begin{itemize}
+  \item Hin Leong Trading owed US\$3.85 billion to 23 banks when it failed\autocite{reuters2020hl}. In 2024 its founder was convicted of cheating HSBC of US\$111.7 million through two fraudulent discounting applications. The court found the transactions to be ``complete fabrications''\autocite{sps2024lim}.
+  \item In the Agritrade case, a non-bank financing platform disbursed \$8 million over ten transactions against invoices that were later found to be fictitious. The founder was charged in 2025\autocite{sps2025agri}.
+  \item Lenders alleged that some traders sold the same cargo several times and raised funds on duplicate invoices\autocite{gtr2020banks}. In the Hontop case, one bank alone claimed just under US\$105 million\autocite{gtr2020hontop}. These claims are allegations, not court findings.
+  \item An ICC United Kingdom paper estimates that double financing and similar fraud could cost up to US\$5 billion a year. It notes that the 2020 collapses alone left banks with more than US\$5 billion of combined exposure\autocite{gtr2022icc}. The first figure is a model estimate, not a measurement.
+\end{itemize}
+
+Fraud of this kind raises the cost of financing for every SME. Lenders add due-diligence steps, ask for more collateral, or leave the segment. This makes the financing gap above worse.
+
+\subsection{Why existing controls fall short}
+
+Singapore banks responded with the Trade Finance Registry of the Association of Banks in Singapore, live since June 2023. Banks submit fingerprints (hashes) of trade documents to a central repository, which flags duplicates\autocite{gtr2023tfr}. This is the right idea, but it has three limits:
+\begin{itemize}
+  \item It covers banks only. The Agritrade case shows that non-bank platforms are exposed to the same fraud.
+  \item It flags duplicates, but it does not record who owns a receivable after financing, or whether the buyer has accepted the debt.
+  \item It depends on one central operator that every participant must trust and fund.
+\end{itemize}
+
+The Electronic Transactions (Amendment) Act 2021 gives electronic transferable records, such as electronic bills of lading, the same legal effect as paper\autocite{mddi2021eta}. It enables digital trade documents, but it does not itself check for duplicate financing across lenders.
+
+\subsection{Why a blockchain}
+
+The core problem is a shared record between parties who compete and do not trust each other: rival lenders, suppliers and buyers. A conventional central registry can solve it only if all parties accept one operator and fund it. Bank consortia that tried to build such networks on permissioned blockchains failed for exactly this reason. we.trade stopped in 2022 when its shareholders would not agree further funding\autocite{gtr2022wetrade}. Marco Polo entered insolvency in 2023 after it failed to raise new cash\autocite{gtr2023marcopolo}. Contour closed in 2023 when no bank shareholder would lead a funding round\autocite{gtr2023contour}.
+
+A public blockchain changes this trade-off:
+\begin{itemize}
+  \item \textbf{Neutral shared state.} The registry of live invoices is one contract that every lender can read and nobody can edit outside its rules. No consortium must own or fund the database.
+  \item \textbf{Ownership and settlement together.} Each invoice is a token. Funding moves the token to the financier and the money to the supplier in one transaction, so the record of who owns the receivable is always current.
+  \item \textbf{Verifiability.} Every confirmation, financing and repayment is a signed, time-stamped event. Research shows that cheap verification of transactions can improve the financing terms that firms receive\autocite{chod2020financing}.
+\end{itemize}
+
+Earlier designs support this approach. Guerar et al.\ built invoice financing on a public chain, with confidential data off-chain and only hashes on-chain\autocite{guerar2020fraud}. Mohammadzadeh et al.\ proposed a public-blockchain registry against double factoring\autocite{mohammadzadeh2021invoice}. InvoiceChain combines both ideas with a buyer confirmation step and an integrated marketplace.

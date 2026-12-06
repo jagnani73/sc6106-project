@@ -1,0 +1,46 @@
+\begin{tikzpicture}[
+    screen/.style={draw, rectangle split, rectangle split parts=2, rectangle split part fill={#1, white},
+                   align=left, font=\scriptsize, text width=3.55cm, inner sep=3pt, rounded corners=2pt},
+    screen/.default=blue!8,
+    arr/.style={-{Stealth[length=1.8mm]}, semithick},
+    bus/.style={semithick},
+    lbl/.style={font=\tiny, fill=white, inner sep=1pt, align=center}
+  ]
+  \node[draw, fill=gray!10, rounded corners=2pt, font=\scriptsize, text width=16.3cm, align=center, inner sep=3pt]
+    (header) at (8.15, 0.9)
+    {\textbf{Header on every page:} network name $\cdot$ connected account $\cdot$ tSGD balance $\cdot$ ``Get tSGD'' faucet
+     $\cdot$ sign in and sign out $\cdot$ links to the role pages};
+
+  % Top row: entry and verification
+  \node[screen, anchor=north west] (home) at (0, 0) {\textbf{Home} \code{/}\nodepart{two}
+    How it works (five steps)\\ Platform figures from \code{/api/stats}\\ Buttons: onboard, marketplace};
+  \node[screen, anchor=north west] (onboard) at (4.2, 0) {\textbf{Onboarding} \code{/onboard}\nodepart{two}
+    Wallet sign-in (signed message)\\ Company name, UEN, contact email\\ Financier request\\ Application status};
+  \node[screen=orange!12, anchor=north west] (admin) at (8.4, 0) {\textbf{Verifier} \code{/admin}\nodepart{two}
+    Deployment checks, event sync\\ Applications: verify on-chain or reject\\ Companies: suspend, financier flag\\ Market: fee, grace period, pause};
+
+  % Bottom row: role pages and the invoice page
+  \node[screen, anchor=north west] (supplier) at (0, -3.75) {\textbf{Supplier} \code{/supplier}\nodepart{two}
+    New invoice: buyer, number, amount, dates, document\\ Duplicate warning before signing\\ My invoices: register, list (fee preview), delist, cancel};
+  \node[screen, anchor=north west] (buyer) at (4.2, -3.75) {\textbf{Buyer} \code{/buyer}\nodepart{two}
+    Invoices billed to you\\ View document\\ Confirm or reject\\ Repay (approve, then repay)};
+  \node[screen=green!10, anchor=north west] (financier) at (8.4, -3.75) {\textbf{Financier} \code{/financier}\nodepart{two}
+    Marketplace: listed invoices, discount, annualised yield\\ Fund (approve, then fund)\\ Portfolio: repayments, mark default};
+  \node[screen=gray!12, anchor=north west] (invoice) at (12.6, -3.75) {\textbf{Invoice} \code{/invoices/token/<id>}\nodepart{two}
+    Parties, amounts, due date\\ Status and on-chain history\\ Document download\\ ``Verify document'' (hash check)};
+
+  \draw[arr] (home) -- (onboard);
+  \draw[arr] (onboard) -- (admin);
+
+  % Verification opens the role pages
+  \coordinate (top) at (0, -3.3);
+  \draw[bus] (admin.south) -- (admin.south |- top);
+  \draw[bus] (supplier.north |- top) -- node[lbl, pos=0.45] {after on-chain verification, the role pages open} (financier.north |- top);
+  \foreach \n in {supplier, buyer, financier} \draw[arr] (\n.north |- top) -- (\n.north);
+
+  % Every role page links to the invoice page
+  \coordinate (low) at (0, -7.2);
+  \foreach \n in {supplier, buyer, financier} \draw[bus] (\n.south) -- (\n.south |- low);
+  \draw[bus] (supplier.south |- low) -- node[lbl, pos=0.4] {each invoice row links to its invoice page} (invoice.south |- low);
+  \draw[arr] (invoice.south |- low) -- (invoice.south);
+\end{tikzpicture}

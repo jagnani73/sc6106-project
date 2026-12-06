@@ -1,3 +1,61 @@
 \section{Requirements and Success Indicators}\label{sec:requirements}
 
-	extbf{TODO:} draft this section.
+The problem analysis gives four groups of requirements. Each requirement has an identifier that the evaluation in Section~\ref{sec:evaluation} refers to.
+
+\subsection{Functional requirements}
+
+\begin{description}[style=sameline, leftmargin=1.3cm, labelwidth=1.1cm, labelsep=0.2cm]
+  \item[FR1] The verifier links each company wallet to its UEN on-chain. One UEN maps to one wallet. The verifier also sets whether the company is a financier, and can suspend a company.
+  \item[FR2] A supplier registers an invoice against a verified buyer. The registry rejects a second live invoice with the same supplier, buyer and invoice number, or with the same supplier and document.
+  \item[FR3] The buyer confirms or rejects each invoice from its own wallet. Only a confirmed invoice can be listed.
+  \item[FR4] The supplier lists a confirmed invoice at an ask price below face value, and can delist it before funding.
+  \item[FR5] A verified financier funds a listed invoice. In one transaction, the financier pays the ask price, the supplier receives it less the platform fee, and the invoice token moves to the financier.
+  \item[FR6] The buyer repays the face value, and the contract pays the current token holder. After the due date and a grace period, the holder can mark the invoice as defaulted. A defaulted invoice can still be repaid.
+  \item[FR7] Invoice documents stay off-chain. Any authorised party can check a document against the hash in the registry.
+  \item[FR8] Each role has its own page. Users sign in with their wallet and sign every transaction in MetaMask.
+\end{description}
+
+\subsection{Non-functional requirements}
+
+\begin{description}[style=sameline, leftmargin=1.3cm, labelwidth=1.1cm, labelsep=0.2cm]
+  \item[NFR1] \textbf{Consistency.} The chain is the source of truth. The database must reach the chain state even when events arrive late, twice or out of order.
+  \item[NFR2] \textbf{Cost.} The on-chain cost of one invoice lifecycle must stay small compared with the financing fee.
+  \item[NFR3] \textbf{Availability.} The app runs on a public cloud host, and repayment must stay possible even when the market is paused.
+  \item[NFR4] \textbf{Portability.} The same code runs on SQLite for development and on PostgreSQL in production.
+  \item[NFR5] \textbf{Maintainability.} Automated tests cover the contracts and the API, and the repository documents setup and deployment.
+\end{description}
+
+\subsection{Security and usability requirements}
+
+\begin{description}[style=sameline, leftmargin=1.3cm, labelwidth=1.1cm, labelsep=0.2cm]
+  \item[SR1] The server holds no private key and cannot change on-chain state.
+  \item[SR2] Each contract function checks the caller's role and the invoice status. No admin can move an invoice token or change its financing status.
+  \item[SR3] Funding and repayment resist reentrancy and price changes between signing and execution.
+  \item[SR4] Only the parties to an invoice, and financiers for a listed invoice, can read its document and invoice number.
+  \item[UR1] Each action shows its effect before the wallet prompt, and a failed check shows a plain-language reason instead of a raw revert.
+  \item[UR2] Each page shows the invoice status, the amounts in tSGD and a link to each transaction on the block explorer.
+\end{description}
+
+\subsection{Success indicators}
+
+Table~\ref{tab:indicators} defines how the project measures success. The targets follow from the problem evidence. Section~\ref{sec:evaluation} reports the results.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Success indicators, targets and measurement methods}
+  \label{tab:indicators}
+  \begin{tabularx}{\linewidth}{@{}p{3.6cm}p{3.9cm}X@{}}
+    \toprule
+    \textbf{Indicator} & \textbf{Target} & \textbf{Measurement} \\
+    \midrule
+    Exact duplicates rejected & 100\% of exact duplicates of a live invoice & Duplicate scenarios in the contract and API tests \\
+    Financing without buyer confirmation & Never possible & Listing and funding tests on unconfirmed invoices \\
+    Time from funding to supplier payment & Same transaction (one block) & Contract events: the funding and the payment share one transaction \\
+    On-chain cost per invoice lifecycle & Below US\$1 at mainnet prices & Gas used per transaction, priced at the gas price and ETH price of 6 December 2026 \\
+    Transparency & Every state change is an event that the app indexes & Event handler tests and log-scan tests \\
+    Custody risk & The market never holds funds & Token balance checks in the funding and repayment tests \\
+    Usability & System Usability Scale (SUS) score from test users\autocite{brooke1996} & Not yet measured: needs a user study (Section~\ref{sec:evaluation}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
