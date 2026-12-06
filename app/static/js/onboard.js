@@ -35,26 +35,33 @@ App.start(async () => {
     return;
   }
 
+  // A pending application is locked: the verifier registers the details it reviewed, so they must not change
+  // during the review. To correct it, the verifier rejects it and the company applies again.
+  const locked = c && c.status === 'pending';
   const statusNote = !c ? ''
-    : c.status === 'pending'
-      ? `<p>Status: ${App.badge('pending')}. The verifier will review your application. You can still correct it below.</p>`
+    : locked
+      ? `<p>Status: ${App.badge('pending')}. The verifier is reviewing these details, so they are locked. If something
+        is wrong, ask the verifier to reject the application; you can then correct it and apply again.</p>`
       : `<p>Status: ${App.badge('rejected')}. Reason: ${sentence(c.reviewNote)} Correct the details and apply again.</p>`;
 
   root.innerHTML = `<article>
-    <h3>Step 2 of 2: apply for verification</h3>
+    <h3>${locked ? 'Application submitted' : 'Step 2 of 2: apply for verification'}</h3>
     ${statusNote}
     <form id="apply">
-      <label>Registered company name <input name="name" required maxlength="200" value="${e(c?.name || '')}"></label>
-      <label>UEN <input name="uen" required pattern="[0-9A-Za-z]{9,10}" placeholder="e.g. 201912345A"
-        title="The Singapore Unique Entity Number: 9 or 10 letters and digits, for example 201912345A"
-        value="${e(c?.uen || '')}"></label>
-      <label>Contact email <input name="email" type="email" required value="${e(c?.email || '')}"></label>
-      <label><input type="checkbox" name="financier" ${c?.financier ? 'checked' : ''}>
-        We fund invoices (bank or licensed financier). Only financiers can see listed invoices and fund them.</label>
+      <fieldset ${locked ? 'disabled' : ''}>
+        <label>Registered company name <input name="name" required maxlength="200" value="${e(c?.name || '')}"></label>
+        <label>UEN <input name="uen" required pattern="[0-9A-Za-z]{9,10}" placeholder="e.g. 201912345A"
+          title="The Singapore Unique Entity Number: 9 or 10 letters and digits, for example 201912345A"
+          value="${e(c?.uen || '')}"></label>
+        <label>Contact email <input name="email" type="email" required value="${e(c?.email || '')}"></label>
+        <label><input type="checkbox" name="financier" ${c?.financier ? 'checked' : ''}>
+          We fund invoices (bank or licensed financier). Only financiers can see listed invoices and fund them.</label>
+      </fieldset>
       <p class="form-error" id="apply-error" role="alert"></p>
-      <button type="submit">${c ? 'Update application' : 'Submit application'}</button>
+      ${locked ? '' : `<button type="submit">${c ? 'Apply again' : 'Submit application'}</button>`}
     </form></article>`;
 
+  if (locked) return;
   document.getElementById('apply').onsubmit = (ev) => {
     ev.preventDefault();
     const form = new FormData(ev.target);

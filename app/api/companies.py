@@ -39,7 +39,12 @@ def apply_company():
 
     wallet = current_wallet()
     company = company_of(wallet)
-    if company and company.status not in ("pending", "rejected"):
+    if company and company.status == "pending":
+        # The verifier registers the details it reviewed. An edit during the review could put other details
+        # on-chain than the ones the verifier checked.
+        raise ApiError(409, "Your application is under review, so it cannot change now. If it is wrong, ask the "
+                            "verifier to reject it; you can then correct it and apply again.")
+    if company and company.status != "rejected":
         raise ApiError(409, "Your company is already verified. Contact the verifier to change its details.")
     # Pending applications may share a UEN, so nobody can block the real owner by applying first. The
     # verifier picks one; registering it on-chain rejects the others. A verified UEN stays taken.

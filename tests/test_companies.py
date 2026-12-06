@@ -136,6 +136,15 @@ def test_reject_is_admin_only_and_allows_reapplying(client, new_client):
     assert apply(client, uen="201912346B").get_json()["status"] == "pending"
 
 
+def test_pending_application_is_locked_until_the_verifier_decides(client):
+    sign_in(client, Account.create())
+    assert apply(client).status_code == 201
+    response = apply(client, name="Changed During Review Pte Ltd")
+    assert response.status_code == 409
+    assert "under review" in response.get_json()["error"]
+    assert client.get("/api/me").get_json()["company"]["name"] == "Acme Components Pte Ltd"
+
+
 def test_verified_company_cannot_reapply(client, chain):
     verify_company(client, chain, Account.create(), "Acme Components Pte Ltd", "201912345A")
     assert apply(client, name="Renamed Pte Ltd").status_code == 409
