@@ -132,7 +132,7 @@ Sepolia deployment (`deployments/sepolia.json`):
 - State changes happen before token transfers, and the funding and repayment functions use `nonReentrant`.
 - The API checks file signatures on uploads, blocks cross-site writes, sends `nosniff`, and forbids framing by other sites (`X-Frame-Options: SAMEORIGIN`). The session cookie is `HttpOnly`, `SameSite=Lax` and, outside debug mode, `Secure`.
 - The pages load web3.js and Pico CSS from jsDelivr with Subresource Integrity (SRI) hashes, so a changed file does not run.
-- The pages simulate each transaction before the wallet prompt. A payment (fund or repay) is checked and reviewed before the tSGD approval, so a payment that would fail costs no approval gas.
+- The pages simulate each transaction before the wallet prompt. A payment (fund or repay) is checked and reviewed before the tSGD approval, so a payment that would fail costs no approval gas. Only one payment runs at a time, so two payments cannot share one allowance. Irreversible actions, such as confirming an invoice, marking a default or pausing the market, ask for confirmation first.
 
 ### Trust assumptions
 

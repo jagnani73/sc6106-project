@@ -79,6 +79,10 @@ Ganache has no `personal_sign`; the test wallet maps it to `eth_sign`, which sig
 - Decide "past due" and compute yields with chain time (`App.chainNow()`), never the browser clock. Show dates and times in Singapore time.
 - Send payments (fund, repay) through `App.sendPayment`: it checks the balance, simulates, shows a review, and only then asks for the approval.
 - Bind each row button to the invoice object it was drawn for, never to an index into an array that a reload can replace.
+- `App.action` holds a row by its `data-key` while the action runs: every redraw of that row comes out disabled. A dialog opened from a row must carry the row's `data-key`. `App.sendPayment` allows one payment at a time.
+- `App.onRefresh(fn)` registers the page's reload; `fn` must return a promise. It runs after a stale transaction and once after a page-load sync that applied events.
+- The market contract object also holds the registry's and the token's error ABI entries, because their errors revert through the market. Keep that merge when you change the ABIs.
+- Irreversible actions ask first with `App.confirmAction`. Mark `.wide-only` on secondary table columns: they hide below 1024 px.
 - `reportTx` never throws once a transaction is mined. It retries 202, 5xx and 429, then shows a warning.
 - Amounts: tSGD has 18 decimals. Use `ExactDecimal` (`app/types.py`): `NUMERIC(78, 18)` on Postgres, which holds any uint256 wei value, and `VARCHAR(80)` on SQLite, which would otherwise store a float. A migration may pass another precision (the initial schema uses 38), and the type honours it. The API returns exact decimal strings. Columns that hold on-chain strings, such as `companies.name`, are `Text`, because the contracts cap no length.
 - Invoice numbers: the API hashes a canonical form (Unicode NFKC, upper case, then only A-Z and 0-9) and refuses other letters and digits. It stores and shows the typed form, trimmed, upper-cased and with white space collapsed. Use `invoice_number_hash()` wherever the key is computed.

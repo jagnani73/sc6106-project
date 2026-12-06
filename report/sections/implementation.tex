@@ -62,4 +62,4 @@ A deployment script deploys the three contracts to Sepolia, links the market, ch
   \end{tabular}
 \end{table}
 
-The web app deploys to Render from a Blueprint file. The start command applies the database migrations and then starts gunicorn. The public URL is \todo{add the Render URL after deployment}.
+A GitHub Actions workflow runs on every push. It runs the contract tests and the API tests, rebuilds the contract ABIs and fails if they differ from the committed files, and applies the database migrations to an empty database. The web app deploys to Render from a Blueprint file. The start command applies the database migrations and then starts gunicorn. The public URL is \todo{add the Render URL after deployment}.
