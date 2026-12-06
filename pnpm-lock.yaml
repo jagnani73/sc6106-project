@@ -8,9 +8,15 @@ importers:
 
   .:
     devDependencies:
+      '@openzeppelin/contracts':
+        specifier: 5.6.1
+        version: 5.6.1
       '@remix-project/remix-tests':
         specifier: 0.2.91
         version: 0.2.91(8920d0d357aec9e17b9875b9795165be)
+      solc:
+        specifier: 0.8.28
+        version: 0.8.28(debug@4.3.1(supports-color@7.2.0))
 
 packages:
 
@@ -183,6 +189,9 @@ packages:
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
     engines: {node: '>= 20.19.0'}
+
+  '@openzeppelin/contracts@5.6.1':
+    resolution: {integrity: sha512-Ly6SlsVJ3mj+b18W3R8gNufB7dTICT105fJhodGAGgyC2oqnBAhqSiNDJ8V8DLY05cCz81GLI0CU5vNYA1EC/w==}
 
   '@remix-project/remix-lib@0.5.101':
     resolution: {integrity: sha512-zoWBziXlnelFCSjnzx+hBX7hDg+1WA7HsX5zDYz8w6lh7quHK3ZUH9cFLw4C4R7R1OqY4W60ISUum//t+I0m4g==}
@@ -1696,6 +1705,11 @@ packages:
     engines: {node: '>=10.0.0'}
     hasBin: true
 
+  solc@0.8.28:
+    resolution: {integrity: sha512-AFCiJ+b4RosyyNhnfdVH4ZR1+TxiL91iluPjw0EJslIu4LXGM9NYqi2z5y8TqochC4tcH9QsHfwWhOIC9jPDKA==}
+    engines: {node: '>=10.0.0'}
+    hasBin: true
+
   sprintf-js@1.0.3:
     resolution: {integrity: sha512-D9cPgkvLlV3t3IzL0D0YLvGA9Ahk4PcvVwUbN0dSGr1aP0Nrt4AEnTUbuGvquEC0mA64Gqt1fzirlRs5ibXx8g==}
 
@@ -2236,6 +2250,8 @@ snapshots:
   '@noble/hashes@1.8.0': {}
 
   '@noble/hashes@2.4.0': {}
+
+  '@openzeppelin/contracts@5.6.1': {}
 
   '@remix-project/remix-lib@0.5.101(debug@4.3.1(supports-color@7.2.0))(supports-color@7.2.0)(typescript@7.0.2)(webauthn-p256@0.0.10)':
     dependencies:
@@ -3980,6 +3996,18 @@ snapshots:
       no-case: 2.3.2
 
   solc@0.8.26(debug@4.3.1(supports-color@7.2.0)):
+    dependencies:
+      command-exists: 1.2.9
+      commander: 8.3.0
+      follow-redirects: 1.16.3(debug@4.3.1(supports-color@7.2.0))
+      js-sha3: 0.8.0
+      memorystream: 0.3.1
+      semver: 5.7.3
+      tmp: 0.0.33
+    transitivePeerDependencies:
+      - debug
+
+  solc@0.8.28(debug@4.3.1(supports-color@7.2.0)):
     dependencies:
       command-exists: 1.2.9
       commander: 8.3.0
