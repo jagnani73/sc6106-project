@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    name: Contract tests and ABI check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.5.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Remix unit tests
+        run: pnpm run test:contracts
+      - name: Committed ABIs match the contracts
+        run: |
+          pnpm run build:abi
+          git diff --exit-code -- app/static/abi
+
+  api:
+    name: API tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: pytest
+        run: python -m pytest -q
+      - name: Migrations apply to an empty database
+        env:
+          SECRET_KEY: ci
+          DATABASE_URL: sqlite:////tmp/ci.db
+        run: flask --app wsgi db upgrade
