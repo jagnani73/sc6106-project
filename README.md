@@ -2,7 +2,11 @@
 
 Group project for SC6106 Blockchain Development Fundamentals (Part 1), Nanyang Technological University.
 
-**Author:** Yashvardhan Jagnani (G2608248H)
+**Team** (equal contribution):
+
+- Yashvardhan Jagnani (G2608248H)
+- Maxine Koh (G2604856A)
+- Li Yunwei (G2607134L)
 
 InvoiceChain is a decentralised application (DApp) for invoice financing, also called factoring. A small supplier sells a buyer-confirmed invoice to a financier at a discount and gets cash before the due date. At maturity, the buyer pays the full amount to the financier.
 
@@ -15,7 +19,7 @@ The registry catches exact duplicates only. A supplier who changes the invoice n
 | Part | State |
 | --- | --- |
 | Smart contracts | Built. Remix unit tests pass in the command-line runner. Not deployed to Sepolia yet. |
-| Flask API and indexer | Built. The pytest suite passes against Postgres. A local end-to-end run on a test EVM passed. |
+| Flask API and indexer | Built. The pytest suite passes. A local end-to-end run on a test EVM passed. |
 | Web pages | Built. Not yet tried in a browser with MetaMask, because the contracts are not on Sepolia yet. |
 | Sepolia deployment | Not done. See [docs/deployment.md](docs/deployment.md). |
 | Render deployment | Not done. `render.yaml` is ready. |
@@ -23,7 +27,7 @@ The registry catches exact duplicates only. A supplier who changes the invoice n
 
 ## How it works
 
-1. **Verify.** The platform verifier links each company wallet to its Singapore UEN with `registerCompany`. One UEN maps to one wallet.
+1. **Verify.** The platform verifier links each company wallet to its Singapore UEN with `registerCompany`. One UEN maps to one wallet. The verifier also decides whether the company is a financier (for example a bank or licensed lender). Only financiers can see listed invoices and fund them.
 2. **Register.** The supplier uploads the invoice to the API. The API stores the document and invoice number off-chain and returns their hashes. The supplier then calls `createInvoice`, which mints an ERC-721 invoice token.
 3. **Confirm.** The buyer checks the document and calls `confirmInvoice`. Nobody can list an invoice that the buyer has not confirmed.
 4. **Finance.** The supplier calls `listInvoice` with an ask price below face value. A verified financier calls `fundInvoice`. The financier pays the ask price in tSGD, the supplier receives it less the platform fee, and the invoice token moves to the financier.
@@ -54,11 +58,11 @@ flowchart LR
     M -- JSON-RPC --> S[(Sepolia<br/>TestSGD, InvoiceRegistry,<br/>InvoiceMarket)]
     U -- REST /api --> F[Flask API<br/>on Render]
     F -- reads receipts and logs --> S
-    F -- SQLAlchemy --> D[(Postgres<br/>off-chain data + event cache)]
+    F -- SQLAlchemy --> D[(Render Postgres<br/>off-chain data + event cache)]
 ```
 
 - **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. `POST /api/sync` scans logs for transactions sent outside the app, for example from Remix. The scan stops two blocks below the chain head. If an event arrives after a later event of the same invoice, the server replays all events of that invoice in chain order.
-- **Off-chain data.** Invoice numbers, documents and descriptions stay in Postgres. Only their keccak256 hashes go on-chain. The invoice page recomputes the document hash in the browser and compares it with the registry.
+- **Off-chain data.** Invoice numbers, documents and descriptions stay in the database. Only their keccak256 hashes go on-chain. The invoice page recomputes the document hash in the browser and compares it with the registry.
 - **Wallet sign-in.** The API uses a Sign-In with Ethereum style message (EIP-4361). The server checks that the signature recovers to the claimed address. A signature costs no gas.
 
 ### Smart contracts
@@ -73,7 +77,8 @@ The contracts use OpenZeppelin Contracts 5.6.1: `ERC20`, `ERC721`, `AccessContro
 
 ### Security measures
 
-- Roles: `VERIFIER_ROLE` registers and suspends companies, and `PAUSER_ROLE` pauses the market.
+- Roles: `VERIFIER_ROLE` registers and suspends companies and grants the financier flag, and `PAUSER_ROLE` pauses the market.
+- Only active financier companies can call `fundInvoice`. The API shows listed invoices and their documents to financiers only, so a competitor of the supplier or buyer cannot read them.
 - The admin links the registry to the market once with `setMarket`. Nobody can change that link later, so no admin can take over financing status or move invoice tokens.
 - The registry checks every status transition, even when the market calls it.
 - The document key combines the supplier's UEN with the document hash. Another company cannot block a supplier's document by registering the same hash first.
@@ -106,27 +111,23 @@ docs/                 Project brief and deployment guide
 
 ## Local development
 
-Prerequisites: Python 3.13, Node.js with pnpm, Docker, and MetaMask with Sepolia ETH.
+Prerequisites: Python 3.13, Node.js with pnpm, and MetaMask with Sepolia ETH. Local development uses a SQLite file (`instance/sc6106.db`), so no database server is needed. Production uses Render Postgres.
 
 1. Install the contract tooling:
    ```bash
    pnpm install
    ```
-2. Start Postgres on port 5433:
-   ```bash
-   docker compose up -d
-   ```
-3. Create the Python environment:
+2. Create the Python environment:
    ```bash
    uv venv --python 3.13 .venv
    uv pip install --python .venv -r requirements-dev.txt
    ```
-4. Copy `.env.example` to `.env`. Set `SECRET_KEY` and `ADMIN_WALLETS`.
-5. Apply the migrations:
+3. Copy `.env.example` to `.env`. Set `SECRET_KEY` and `ADMIN_WALLETS`.
+4. Create the database tables:
    ```bash
    .venv/Scripts/flask --app wsgi db upgrade
    ```
-6. Start the server:
+5. Start the server:
    ```bash
    .venv/Scripts/flask --app wsgi run
    ```
@@ -140,7 +141,7 @@ Without `deployments/sepolia.json`, the app runs but shows that the contracts ar
   pnpm run test:contracts
   ```
   The command-line runner prints `dumpStorage` stack traces from Remix's simulator. They do not affect the results.
-- **API.** The tests use a separate `sc6106_test` database on the Docker server, and they create it if it is missing:
+- **API.** The tests use a temporary SQLite file. To run them against Postgres instead, set `TEST_DATABASE_URL`.
   ```bash
   .venv/Scripts/python -m pytest
   ```
@@ -156,7 +157,6 @@ See [docs/deployment.md](docs/deployment.md) for the Remix deployment to Sepolia
 - tSGD is a test token. A production system would settle in a regulated stablecoin or through a bank.
 - The verifier is one trusted role. A production system would check UENs against the ACRA register.
 - Invoice amounts, parties and due dates are public on-chain. Only the invoice number and document are hidden behind hashes.
-- Every verified company can open the document of a listed invoice, including a competitor of the supplier or buyer. There is no separate financier role yet.
 - The server accepts a reported transaction as soon as it is mined. If a chain reorganisation drops that transaction, the database keeps it. The log scan avoids this only for the two newest blocks.
 - The contract tests cannot move time forward, so they do not cover a successful `markDefault` or a repayment after default.
 - A free Render Postgres database expires 30 days after creation.

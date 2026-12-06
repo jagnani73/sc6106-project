@@ -4,8 +4,9 @@ Invoice financing DApp for the SC6106 group project. The brief is in `docs/SC610
 
 ## Identity and submission rules
 
-- Put "Yashvardhan Jagnani (G2608248H)" on every deliverable: README, report, slides and the app footer.
-- The team builds the project together and shares credit equally. Commits come from one account.
+- Put every team member on every deliverable (README, report, slides and the app footer), in this order:
+  Yashvardhan Jagnani (G2608248H), Maxine Koh (G2604856A), Li Yunwei (G2607134L).
+- The team shares credit equally. Commits come from one account.
 - Before the final submission, remove course-internal notes. Search for "lecture", "slide", "week", "NTULearn" and "SC6106 Group Project.docx" references that cite course material.
 
 ## Stack
@@ -13,7 +14,7 @@ Invoice financing DApp for the SC6106 group project. The brief is in `docs/SC610
 - Contracts: Solidity 0.8.28, OpenZeppelin 5.6.1, developed and deployed with Remix (course stack).
 - Backend: Flask 3, Flask-SQLAlchemy, Flask-Migrate (Alembic), psycopg 3, web3.py 8.
 - Frontend: Jinja templates, vanilla JavaScript, web3.js 4.16 and Pico CSS 2 from jsDelivr with SRI hashes.
-- Database: Postgres 17 in Docker for development (port 5433). Render Postgres in production.
+- Database: SQLite file (`instance/sc6106.db`) for development and tests. Render Postgres in production. Do not add Docker or other infrastructure unless the brief asks for it.
 - Hosting: Render Blueprint (`render.yaml`). Network: Sepolia.
 
 ## Commands
@@ -23,14 +24,13 @@ Invoice financing DApp for the SC6106 group project. The brief is in `docs/SC610
 | Install contract tooling | `pnpm install` |
 | Contract tests (Remix format) | `pnpm run test:contracts` |
 | Rebuild ABIs after a contract change | `pnpm run build:abi` |
-| Start the dev database | `docker compose up -d` |
 | Python environment | `uv venv --python 3.13 .venv` then `uv pip install --python .venv -r requirements-dev.txt` |
 | API tests | `.venv/Scripts/python -m pytest` |
 | New migration | `.venv/Scripts/flask --app wsgi db migrate -m "<message>"` |
 | Run the server | `.venv/Scripts/flask --app wsgi run` |
 | Index chain events | `.venv/Scripts/flask --app wsgi sync-chain` |
 
-Ask the user before you run `flask db upgrade` on any database other than the test database.
+Ask the user before you run `flask db upgrade` against a Render database. To check a migration's Postgres SQL without a server, run `flask --app wsgi db upgrade --sql` with a dummy `postgresql+psycopg://` `DATABASE_URL`.
 
 ## Tests
 
@@ -40,7 +40,7 @@ This repository needs tests: the brief grades smart contract testing. Write and 
 - Remix runs every public function without parameters in a test contract as a test. Keep helpers and state `internal` or `private`.
 - Remix sends every call from the test contract. Use `Actor` contracts to give each role its own `msg.sender`.
 - Check custom errors by selector: `Assert.equal(_sel(data), bytes32(Contract.Error.selector), ...)`.
-- API tests use a FakeChain (`tests/conftest.py`) and a separate `sc6106_test` database. Signatures in auth tests are real.
+- API tests use a FakeChain (`tests/conftest.py`) and a temporary SQLite file (`TEST_DATABASE_URL` overrides it). Signatures in auth tests are real.
 
 ## Conventions
 
@@ -53,7 +53,9 @@ This repository needs tests: the brief grades smart contract testing. Write and 
 - `InvoiceRegistry.setMarket` works once. There is no `MARKET_ROLE`. A test that needs a second market must deploy a new registry.
 - Only `POST /api/tx` and `POST /api/sync` write chain data. Both read logs from the node, never from the client.
 - Escape every dynamic string in page scripts with `App.escape` before you put it in `innerHTML`.
-- Amounts: tSGD has 18 decimals. The database stores `Numeric(38, 18)` in tSGD units. The API returns decimal strings.
+- Amounts: tSGD has 18 decimals. Use `ExactDecimal` (`app/types.py`): `NUMERIC(38, 18)` on Postgres, text on SQLite, which would otherwise store a float. The API returns exact decimal strings.
+- Datetimes: use `UTCDateTime` (`app/types.py`), which returns timezone-aware UTC on both databases. SQLite drops time zones without it, and naive and aware datetimes never compare equal.
+- New migrations import `app.types` through `migrations/script.py.mako`. Keep that import.
 - Dates: invoices fall due at 23:59:59 Singapore time (UTC+8) on the due date.
 
 ## Gotchas

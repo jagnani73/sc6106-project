@@ -55,6 +55,6 @@ A free Render web service stops after 15 minutes without traffic, and the first 
 
 Each role needs its own MetaMask account with a little Sepolia ETH for gas.
 
-1. With each account, open `/onboard`, sign in, and apply with a company name and UEN.
-2. With the admin account, open `/admin` and click "Verify on-chain" for each application.
+1. With each account, open `/onboard`, sign in, and apply with a company name and UEN. Tick the financier box only for the account that will fund invoices.
+2. With the admin account, open `/admin` and click "Verify on-chain" for each application. The financier flag goes on-chain with the registration. "Make financier" changes it later.
 3. With each account, click "Get tSGD" in the header to receive test tokens.
