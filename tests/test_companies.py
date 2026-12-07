@@ -16,6 +16,7 @@ def test_apply_validates_fields(client):
     assert apply(client, uen="12345").status_code == 400
     assert apply(client, email="not-an-email").status_code == 400
     assert apply(client, name="A").status_code == 400
+    assert apply(client, uen="２０１９１２３４５A").status_code == 400  # full-width digits are not ASCII
 
 
 def test_application_is_pending_with_uen_hash(client):

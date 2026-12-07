@@ -15,7 +15,7 @@ from .serialize import company_json
 
 # Singapore UEN formats: business (8 digits + letter), local company (9 digits + letter),
 # and other entities (T/S/R + 2 digits + 2 letters + 4 digits + letter).
-UEN_RE = re.compile(r"^(\d{8}[A-Z]|\d{9}[A-Z]|[TSR]\d{2}[A-Z]{2}\d{4}[A-Z])$")
+UEN_RE = re.compile(r"^([0-9]{8}[A-Z]|[0-9]{9}[A-Z]|[TSR][0-9]{2}[A-Z]{2}[0-9]{4}[A-Z])$")  # ASCII digits only
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
