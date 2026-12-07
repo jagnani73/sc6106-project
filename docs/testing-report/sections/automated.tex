@@ -44,7 +44,7 @@ Table~\ref{tab:contract-tests} groups the \nContractTests{} contract tests by co
     \midrule
     \multicolumn{4}{@{}l}{\textbf{\code{InvoiceMarket\_test.sol}} (25 tests)} \\
     Listing & 4 & Only the supplier lists a confirmed invoice below face value & \tname{onlySupplierCanList}, \tname{askMustBeBelowFaceValue}, \tname{unconfirmedInvoiceCannotBeListed}, \tname{listsConfirmedInvoice} \\
-    Funding guards & 7 & Wrong funder, price, pause or allowance reverts & \tname{buyerCannotFundOwnDebt}, \tname{supplierCannotFundOwnInvoice},\tname{unverifiedFinancierCannotFund}, \tname{nonFinancierCannotFund}, \tname{respectsMaxPrice}, \tname{pauseBlocksFunding}, \tname{fundingNeedsAllowance} \\
+    Funding guards & 7 & Wrong funder, price, pause or allowance reverts & \tname{buyerCannotFundOwnDebt}, \tname{supplierCannotFundOwnInvoice}, \tname{unverifiedFinancierCannotFund}, \tname{nonFinancierCannotFund}, \tname{respectsMaxPrice}, \tname{pauseBlocksFunding}, \tname{fundingNeedsAllowance} \\
     Funding & 2 & Exact payments and token move; no second funding & \tname{fundsInvoiceAndPaysSupplier}, \tname{cannotFundTwice} \\
     Default & 2 & No early default; only the holder defaults & \tname{cannotDefaultBeforeDueDate}, \tname{onlyHolderCanDefault} \\
     Repayment & 4 & Only the buyer repays, once, also while paused; a settled key stays used & \tname{onlyBuyerCanRepay}, \tname{repaymentWorksWhilePaused}, \tname{cannotRepayTwice}, \tname{settledInvoiceCannotBeReregistered} \\
