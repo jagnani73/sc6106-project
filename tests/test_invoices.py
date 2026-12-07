@@ -176,6 +176,8 @@ def test_duplicate_invoice_number_is_blocked_and_counted(parties, chain, client)
     response = draft(parties)
     assert response.status_code == 409
     assert response.get_json()["existingTokenId"] == 7
+    assert response.get_json()["error"] == ("This invoice number already backs invoice #7 for this buyer. "
+                                            "It cannot be financed twice.")
     assert client.get("/api/stats").get_json()["duplicateAttemptsBlocked"] == 1
 
 
@@ -184,6 +186,7 @@ def test_duplicate_document_is_blocked(parties, chain):
     response = draft(parties, number="INV-NEW")
     assert response.status_code == 409
     assert response.get_json()["kind"] == "document"
+    assert response.get_json()["error"] == "This document already backs invoice #3. It cannot be financed twice."
 
 
 def test_repeated_duplicate_uploads_count_once(parties, chain, client):

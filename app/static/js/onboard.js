@@ -50,9 +50,9 @@ App.start(async () => {
     <form id="apply">
       <fieldset ${locked ? 'disabled' : ''}>
         <label>Registered company name <input name="name" required maxlength="200" value="${e(c?.name || '')}"></label>
-        <label>UEN <input name="uen" required pattern="[0-9A-Za-z]{9,10}" placeholder="e.g. 201912345A"
-          title="The Singapore Unique Entity Number: 9 or 10 letters and digits, for example 201912345A"
-          value="${e(c?.uen || '')}"></label>
+        <label>UEN <input name="uen" required pattern="[0-9]{8,9}[A-Za-z]|[TSRtsr][0-9]{2}[A-Za-z]{2}[0-9]{4}[A-Za-z]"
+          placeholder="e.g. 201912345A" value="${e(c?.uen || '')}"
+          title="A Singapore Unique Entity Number in one of three formats: 8 digits and a letter (12345678A), 9 digits and a letter (201912345A), or T, S or R, 2 digits, 2 letters, 4 digits and a letter (T09LL0001B)"></label>
         <label>Contact email <input name="email" type="email" required value="${e(c?.email || '')}"></label>
         <label><input type="checkbox" name="financier" ${c?.financier ? 'checked' : ''}>
           We fund invoices (bank or licensed financier). Only financiers can see listed invoices and fund them.</label>

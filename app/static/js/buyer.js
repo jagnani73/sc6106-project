@@ -61,15 +61,18 @@ App.start(async () => {
       <div class="stat"><span class="value">${pending.length}</span><span class="label">Waiting for your confirmation (${App.money(sum(pending))})</span></div>`;
 
     const rows = document.getElementById('rows');
+    App.listLimitNote(rows, invoices);
     if (!invoices.length) {
       rows.innerHTML = '<tr><td colspan="7" class="empty">No invoices billed to you yet.</td></tr>';
       return;
     }
     rows.innerHTML = invoices.map((inv, i) => {
-      const overdue = ['funded', 'defaulted'].includes(inv.status) && App.pastDue(inv, now);
+      const overdue = App.overdue(inv, now);
       // An invoice registered outside the app has no stored number or document to check. The registry only
       // catches exact duplicates, so the buyer's confirmation is the last check against a re-numbered copy.
       const unverifiable = inv.status === 'pending' && !inv.hasDocument;
+      // The registry lets the buyer confirm after the due date, but the market never lists a past-due invoice.
+      const lateConfirm = inv.status === 'pending' && App.pastDue(inv, now);
       // Without a stored document, "View document" would open an error page.
       const actions = (ACTIONS[inv.status] || []).filter(([, kind]) => !(kind === 'doc' && !inv.hasDocument));
       const buttons = actions
@@ -78,7 +81,8 @@ App.start(async () => {
           const style = unverifiable && kind === 'confirm' ? 'secondary' : (cls || '');
           return `<button class="${style}" data-i="${i}" data-kind="${kind}">${text}</button>`;
         }).join('')
-        + (unverifiable ? '<small class="muted">No document is stored. Check this debt with the supplier first.</small>' : '');
+        + (unverifiable ? '<small class="muted">No document is stored. Check this debt with the supplier first.</small>' : '')
+        + (lateConfirm ? '<small class="muted">Past due: confirming still records the debt, but the invoice can no longer be financed.</small>' : '');
       const due = ['funded', 'defaulted'].includes(inv.status);
       const payee = inv.financier ? e(inv.financier.name || App.short(inv.financier.wallet)) : '';
       const payTo = !inv.financier ? ''

@@ -150,6 +150,7 @@ def test_config_reports_chain(client):
     assert body["configured"] is True
     assert body["chainId"] == 11155111
     assert body["abiBase"] == "/static/abi/"
+    assert body["listLimit"] == 200  # the most rows GET /api/invoices returns; the pages say when a list is cut
 
 
 def admin_client(new_client):

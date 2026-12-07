@@ -72,12 +72,14 @@ App.start(async () => {
   }
 
   async function loadChecks() {
-    const [linkedMarket, verifierRole, adminRole] = await Promise.all([
+    const [linkedMarket, verifierRole, adminRole, pauserRole] = await Promise.all([
       registry.methods.market().call(), registry.methods.VERIFIER_ROLE().call(), market.methods.DEFAULT_ADMIN_ROLE().call(),
+      market.methods.PAUSER_ROLE().call(),
     ]);
-    const [iAmVerifier, iAmMarketAdmin] = await Promise.all([
+    const [iAmVerifier, iAmMarketAdmin, iAmPauser] = await Promise.all([
       registry.methods.hasRole(verifierRole, me.wallet).call(),
       market.methods.hasRole(adminRole, me.wallet).call(),
+      market.methods.hasRole(pauserRole, me.wallet).call(), // pause() and unpause() need it
     ]);
     const unset = /^0x0{40}$/i.test(linkedMarket);
     const marketLinked = linkedMarket.toLowerCase() === market.options.address.toLowerCase();
@@ -91,6 +93,7 @@ App.start(async () => {
         <tr><td>Registry is linked to this market contract</td><td>${tick(marketLinked)}</td><td>${marketAction}</td></tr>
         <tr><td>Signed-in wallet has VERIFIER_ROLE</td><td>${tick(iAmVerifier)}</td><td></td></tr>
         <tr><td>Signed-in wallet is market admin</td><td>${tick(iAmMarketAdmin)}</td><td></td></tr>
+        <tr><td>Signed-in wallet has PAUSER_ROLE</td><td>${tick(iAmPauser)}</td><td></td></tr>
         <tr><td>Contracts</td><td colspan="2">
           Registry ${App.addressLink(config.contracts.InvoiceRegistry)} ·
           Market ${App.addressLink(config.contracts.InvoiceMarket)} ·
@@ -256,8 +259,12 @@ App.start(async () => {
             registry.methods.setFinancier(c.wallet, !c.financier));
         } else {
           const active = c.status !== 'verified';
+          // The contracts check the active flag only in createInvoice, listInvoice and fundInvoice. Every other
+          // invoice action stays open, and the API still lets the company delete its own drafts.
           if (!active && !(await App.confirmAction(
-            `Suspend ${c.name}? It cannot register, list or fund invoices until you restore it. It can still repay.`,
+            `Suspend ${c.name}? Until you restore it, it cannot register, list or fund invoices. Nobody can register `
+            + 'an invoice with it as the buyer, or list or fund an invoice where it is the supplier or the buyer. '
+            + 'It can still confirm, reject, cancel and delist invoices, repay, mark defaults and delete its drafts.',
             'Suspend'))) return;
           await App.send(active ? 'Restore company' : 'Suspend company', registry.methods.setCompanyActive(c.wallet, active));
         }
@@ -275,7 +282,9 @@ App.start(async () => {
 
   async function loadInvoices() {
     const invoices = await App.api('/invoices?view=all');
-    document.getElementById('invoice-rows').innerHTML = invoices.length ? invoices.map((inv) => `<tr>
+    const rows = document.getElementById('invoice-rows');
+    App.listLimitNote(rows, invoices);
+    rows.innerHTML = invoices.length ? invoices.map((inv) => `<tr>
         <td><a href="${App.invoiceUrl(inv)}">${inv.tokenId ? `#${inv.tokenId}` : 'draft'}</a></td>
         <td>${App.party(inv.supplier)}</td><td>${App.party(inv.buyer)}</td>
         <td class="num">${App.money(inv.faceValue)}</td><td class="nowrap">${App.date(inv.dueAt)}</td><td>${App.badge(inv.status)}</td></tr>`).join('')

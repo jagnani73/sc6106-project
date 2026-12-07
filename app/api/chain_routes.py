@@ -16,6 +16,7 @@ from ..indexer import apply_events, failed_event_count, sync, sync_due
 from ..models import Company, DuplicateAttempt, Invoice
 from ..ratelimit import client_key
 from . import bp
+from .invoices import LIST_LIMIT
 from .serialize import amount
 
 TX_HASH_RE = re.compile(r"^0x[0-9a-fA-F]{64}$")
@@ -29,7 +30,7 @@ FORCED_SYNC_WAIT = 30  # seconds the verifier's forced sync waits for a running 
 
 @bp.get("/config")
 def config():
-    return jsonify({**get_chain().public_config(), "abiBase": "/static/abi/"})
+    return jsonify({**get_chain().public_config(), "abiBase": "/static/abi/", "listLimit": LIST_LIMIT})
 
 
 @bp.post("/tx")

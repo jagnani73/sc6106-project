@@ -26,12 +26,14 @@ App.start(async () => {
   }
 
   // `promptText`: the message while the wallet asks. It shows only once the simulation passes.
+  // The registry's InvalidInput covers a due date out of range and a face value of 0. The API has already refused
+  // a face value below 1.00 tSGD, so for a saved draft the due date is the likely cause.
   async function register(args, promptText = null) {
     await App.send('Register invoice', App.state.contracts.registry.methods.createInvoice(
       args.buyer, args.invoiceNumberHash, args.faceValueWei, args.dueDate, args.docHash,
     ), {
       InvalidInput: 'The registry refused the invoice terms. The due date must be after the chain\'s current time and at '
-        + 'most 365 days after it, and the face value must be at least 1.00 tSGD.',
+        + 'most 365 days after it. The face value must be above 0.',
     }, promptText);
   }
 
@@ -198,6 +200,7 @@ App.start(async () => {
   async function load() {
     const [invoices, now] = await Promise.all([App.api('/invoices?view=supplier'), App.chainNow()]);
     const rows = document.getElementById('rows');
+    App.listLimitNote(rows, invoices);
     if (!invoices.length) {
       rows.innerHTML = '<tr><td colspan="7" class="empty">No invoices yet.</td></tr>';
       return;

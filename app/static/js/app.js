@@ -14,9 +14,19 @@ const App = (() => {
   const STATUSES = ['none', 'pending', 'confirmed', 'rejected', 'cancelled', 'listed', 'funded', 'repaid', 'defaulted'];
   const CENT = 10n ** 16n; // 0.01 tSGD in wei
 
+  // The same wording as the API's duplicate refusal (409) in app/api/invoices.py. The registry keeps a key until
+  // the invoice is rejected or cancelled, so the existing invoice may already be repaid or defaulted.
+  // `tokenId`: the existing invoice, or null when the revert data does not name it.
+  function duplicateMessage(name, tokenId) {
+    const which = tokenId === null ? 'another invoice' : `invoice #${tokenId}`;
+    return name === 'DuplicateInvoice'
+      ? `This invoice number already backs ${which} for this buyer. It cannot be financed twice.`
+      : `This document already backs ${which}. It cannot be financed twice.`;
+  }
+
   const FRIENDLY_ERRORS = {
-    DuplicateInvoice: 'This invoice number already backs a live invoice. It cannot be financed twice.',
-    DuplicateDocument: 'This document already backs a live invoice. It cannot be financed twice.',
+    DuplicateInvoice: duplicateMessage('DuplicateInvoice', null),
+    DuplicateDocument: duplicateMessage('DuplicateDocument', null),
     NotActiveCompany: 'Your wallet is not a verified, active company. Contact the verifier.',
     NotFinancier: 'Your company does not have the financier role. Ask the verifier for it.',
     InvalidStatus: 'The invoice is not in the right state for this action. Refresh the page.',
@@ -428,6 +438,10 @@ const App = (() => {
             + 'The change shows once the server has indexed it.';
         }
       }
+      if (!messages[info.name] && (info.name === 'DuplicateInvoice' || info.name === 'DuplicateDocument')) {
+        const existing = firstArg(info, 'existingTokenId');
+        return duplicateMessage(info.name, existing === null ? null : BigInt(existing).toString());
+      }
       return messages[info.name] || FRIENDLY_ERRORS[info.name] || `The contract rejected the call (${info.name}).`;
     }
     if ((err && err.name === 'TransactionRevertedWithoutReasonError') || /reverted by the EVM/i.test(message)) {
@@ -745,6 +759,12 @@ const App = (() => {
     return Date.parse(inv.dueAt) / 1000 <= now;
   }
 
+  // True for a funded or defaulted invoice that is past due by chain time: the buyer still owes the face value,
+  // and a repayment counts as late. The buyer page and the financier portfolio both label it "overdue".
+  function overdue(inv, now) {
+    return ['funded', 'defaulted'].includes(inv.status) && pastDue(inv, now);
+  }
+
   // Annualised yield of the ask price, in percent. A funded invoice keeps the server's figure, fixed at funding.
   // Otherwise it runs from `now` (chain time) to the due date, and there is none once the invoice is past due.
   function yieldApr(inv, now) {
@@ -813,6 +833,21 @@ const App = (() => {
 
   function addressLink(address, text) {
     return explorerLink(`address/${address}`, text || short(address));
+  }
+
+  // GET /api/invoices returns at most `listLimit` rows (from /api/config). Shows a note under the table of
+  // `tbody` when `list` reaches that limit, and hides it otherwise. Call it on every redraw of the list.
+  function listLimitNote(tbody, list) {
+    const box = tbody.closest('.overflow-auto') || tbody.closest('table');
+    let note = box.nextElementSibling;
+    if (!note || !note.classList.contains('list-limit')) {
+      note = document.createElement('p');
+      note.className = 'muted list-limit';
+      box.after(note);
+    }
+    const limit = Number(state.config && state.config.listLimit) || 0;
+    note.hidden = !(limit && list.length >= limit);
+    note.innerHTML = note.hidden ? '' : `<small>Only the first ${limit} rows are shown.</small>`;
   }
 
   function escape(value) {
@@ -1103,7 +1138,7 @@ const App = (() => {
   return {
     state, STATUSES, CENT, api, start, signIn, wallet, readContracts, chainNow, marketPaused, send, sendPayment,
     refreshBalance, requireVerified, hasWallet, confirmAction, banner, onRefresh,
-    toWei, fromWei, money, exactMoney, pct, apr, pastDue, yieldApr, inactiveParty, date, dateTime, short, party, badge,
-    txLink, addressLink, escape, toast, action, invoiceUrl,
+    toWei, fromWei, money, exactMoney, pct, apr, pastDue, overdue, yieldApr, inactiveParty, date, dateTime, short, party,
+    badge, txLink, addressLink, escape, toast, action, invoiceUrl, listLimitNote,
   };
 })();

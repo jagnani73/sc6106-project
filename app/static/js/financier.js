@@ -55,6 +55,7 @@ App.start(async () => {
   // `now`: chain time in seconds (App.chainNow).
   function renderMarket(market, now) {
     const rows = document.getElementById('market-rows');
+    App.listLimitNote(rows, market);
     if (marketNote) {
       rows.innerHTML = `<tr><td colspan="9" class="empty">${marketNote}</td></tr>`;
       return;
@@ -106,6 +107,7 @@ App.start(async () => {
       <div class="stat"><span class="value">${App.money(profit)}</span><span class="label">Realised discount income</span></div>`;
 
     const rows = document.getElementById('portfolio-rows');
+    App.listLimitNote(rows, portfolio);
     if (!portfolio.length) {
       rows.innerHTML = '<tr><td colspan="7" class="empty">You have not funded any invoice yet.</td></tr>';
       return;
@@ -118,7 +120,7 @@ App.start(async () => {
         <td>${App.party(inv.buyer)}</td>
         <td class="num">${App.money(inv.askPrice)}</td>
         <td class="num">${App.money(inv.faceValue)}<br><small class="muted">${
-          inv.status === 'repaid' ? 'received' : inv.status === 'defaulted' ? 'overdue' : 'due'}</small></td>
+          inv.status === 'repaid' ? 'received' : App.overdue(inv, now) ? 'overdue' : 'due'}</small></td>
         <td class="nowrap">${App.date(inv.dueAt)}</td>
         <td>${App.badge(inv.status)}${inv.repaidLate ? ' <small class="muted">late</small>' : ''}</td>
         <td><div class="actions">${defaultable ? `<button class="secondary" data-i="${i}" data-kind="default">Mark default</button>` : ''}</div></td></tr>`;

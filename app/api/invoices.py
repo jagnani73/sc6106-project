@@ -25,6 +25,8 @@ MAX_TENOR_DAYS = 365
 # 0.01 could never be listed; 1.00 leaves a usable range of ask prices.
 MIN_FACE_VALUE = Decimal("1")
 MAX_FACE_VALUE = Decimal("1000000000")
+# Most rows that GET /api/invoices returns. /api/config reports it, so a page can say when a list is cut.
+LIST_LIMIT = 200
 ASCII_ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")  # the characters of a canonical invoice number
 # Accepted document types and the leading bytes (file signature) each must start with.
 ALLOWED_TYPES = {
@@ -174,9 +176,11 @@ def create_invoice():
             supplier_wallet=supplier.wallet, buyer_wallet=buyer.wallet, kind=kind, existing_token_id=existing
         ))
         db.session.commit()
-        what = "invoice number" if kind == "invoice_number" else "document"
-        raise ApiError(409, f"This {what} already backs live invoice #{existing}. It cannot be financed twice.",
-                       existingTokenId=existing, kind=kind)
+        # The same wording as DuplicateInvoice and DuplicateDocument in app.js. The registry keeps a key until
+        # the invoice is rejected or cancelled, so the existing invoice may already be repaid or defaulted.
+        held = (f"This invoice number already backs invoice #{existing} for this buyer." if kind == "invoice_number"
+                else f"This document already backs invoice #{existing}.")
+        raise ApiError(409, f"{held} It cannot be financed twice.", existingTokenId=existing, kind=kind)
 
     # A draft with exactly these on-chain terms is this invoice saved again, for example after a reverted or
     # abandoned registration. It is updated, so a retry adds no second draft, and a transaction already sent
@@ -239,7 +243,7 @@ def list_invoices():
         pass
     else:
         raise ApiError(400, "Unknown view.")
-    invoices = db.session.execute(query.limit(200)).scalars().all()
+    invoices = db.session.execute(query.limit(LIST_LIMIT)).scalars().all()
     parties = company_parties({w for i in invoices for w in (i.supplier_wallet, i.buyer_wallet, i.financier_wallet)})
     return jsonify([invoice_json(i, parties, details=can_view_details(i, wallet)) for i in invoices])
 

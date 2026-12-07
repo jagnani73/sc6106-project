@@ -4,8 +4,8 @@
   <hgroup>
     <h1>Invoice financing with a shared registry against double financing</h1>
     <p>Suppliers sell buyer-confirmed invoices to financiers at a discount and receive tSGD before the due date.
-      A shared on-chain registry rejects a second live invoice with the same supplier, buyer and invoice number,
-      or with the same document. The buyer must confirm each invoice before anyone can finance it.</p>
+      A shared on-chain registry rejects a second invoice with the same supplier, buyer and invoice number,
+      or from the same supplier with the same document. The buyer must confirm each invoice before anyone can finance it.</p>
   </hgroup>
   <div class="actions">
     <a href="/onboard" role="button">Onboard your company</a>
@@ -18,7 +18,9 @@
   <ol class="steps">
     <li><strong>Verify.</strong> The platform verifier links each company's wallet to its Singapore UEN on-chain.</li>
     <li><strong>Register.</strong> The supplier uploads the invoice. Only hashes of the invoice number and the
-      document go on-chain. The registry rejects any invoice number or document that already backs a live invoice.</li>
+      document go on-chain. The registry rejects an invoice number that the supplier already used for the same buyer,
+      and a document that the supplier already used. Only a rejected or cancelled invoice frees its number and
+      document. A repaid or defaulted invoice keeps them.</li>
     <li><strong>Confirm.</strong> The buyer confirms the debt from its own wallet. Nobody can finance an invoice
       that the buyer has not confirmed.</li>
     <li><strong>Finance.</strong> The supplier lists the invoice at a discount. A verified financier pays the ask
@@ -29,7 +31,8 @@
 
 <section>
   <h2>Platform figures</h2>
-  <p class="muted">Live figures from the indexed on-chain events.</p>
+  <p class="muted">Live figures. The invoice and company figures come from the indexed on-chain events.
+    The duplicate count comes from the server's own off-chain record of the uploads that it refused as duplicates.</p>
   <div id="stats" class="grid-stats" aria-busy="true"></div>
 </section>
 {% endblock %}
