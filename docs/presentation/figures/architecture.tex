@@ -1,0 +1,18 @@
+% Standalone render of report/figures/architecture.tex for the slides.
+% Build: pdflatex architecture.tex, then pdftoppm -png -r 200 -singlefile architecture.pdf architecture
+\documentclass[11pt,border=12pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, shapes.multipart, fit, calc, backgrounds}
+
+% Macros copied from report/main.tex
+\newcommand{\tsgd}{tSGD}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fcode}[1]{{\fontsize{6}{7}\selectfont\ttfamily #1}}
+
+\begin{document}
+\input{../../../report/figures/architecture}
+\end{document}
