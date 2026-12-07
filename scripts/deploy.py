@@ -208,6 +208,7 @@ def verify_and_record(w3: Web3, arts: dict, receipts: dict) -> None:
         "market.token() is TestSGD": at(market.functions.token()) == addresses["TestSGD"],
         "deployer has VERIFIER_ROLE": at(registry.functions.hasRole(at(registry.functions.VERIFIER_ROLE()), deployer)),
         "deployer is market admin": at(market.functions.hasRole(at(market.functions.DEFAULT_ADMIN_ROLE()), deployer)),
+        "deployer has PAUSER_ROLE": at(market.functions.hasRole(at(market.functions.PAUSER_ROLE()), deployer)),
     }
     for label, ok in checks.items():
         print(f"check         {label:46} {'ok' if ok else 'FAILED'}")
