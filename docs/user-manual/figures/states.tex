@@ -1,0 +1,31 @@
+% Invoice statuses and the buttons that change them. The labels match the button names in the app.
+\begin{tikzpicture}[
+    st/.style={draw, rounded corners=6pt, minimum width=2.1cm, minimum height=0.85cm, font=\small, fill=#1},
+    st/.default=white,
+    arr/.style={-{Stealth[length=2mm]}, thick},
+    lbl/.style={font=\scriptsize, align=center, inner sep=2pt}
+  ]
+  \node[st=gray!8, dashed] (draft) at (0,0) {draft};
+  \node[st=yellow!15] (pending) at (3.8,0) {pending};
+  \node[st=blue!8] (confirmed) at (7.6,0) {confirmed};
+  \node[st=violet!10] (listed) at (11.4,0) {listed};
+  \node[st=green!12] (funded) at (15.2,0) {funded};
+  \node[st=red!10] (rejected) at (1.9,-2.8) {rejected};
+  \node[st=gray!12] (cancelled) at (5.7,-2.8) {cancelled};
+  \node[st=red!10] (defaulted) at (11.4,-2.8) {defaulted};
+  \node[st=green!25] (repaid) at (15.2,-2.8) {repaid};
+  \node[circle, fill=black, inner sep=2.5pt] (start) at (0,2.1) {};
+
+  \draw[arr] (start) -- node[lbl, right] {Save and register\\on-chain (supplier)} (draft);
+  \draw[arr] (draft) -- node[lbl, above] {Register on-chain\\(supplier)} (pending);
+  \draw[arr] (pending) -- node[lbl, above] {Confirm\\(buyer)} (confirmed);
+  \draw[arr] (confirmed) -- node[lbl, above] {List\\(supplier)} (listed);
+  \draw[arr] (listed) to[bend left=30] node[lbl, below] {Delist (supplier)} (confirmed);
+  \draw[arr] (listed) -- node[lbl, above] {Fund\\(financier)} (funded);
+  \draw[arr] (funded) -- node[lbl, right] {Repay\\(buyer)} (repaid);
+  \draw[arr] (funded) -- node[lbl, above left, pos=0.5] {Mark default\\(financier)} (defaulted);
+  \draw[arr] (defaulted) -- node[lbl, below] {Repay\\(buyer)} (repaid);
+  \draw[arr] (pending) -- node[lbl, left] {Reject\\(buyer)} (rejected);
+  \draw[arr] (pending) -- node[lbl, right] {Cancel\\(supplier)} (cancelled);
+  \draw[arr] (confirmed) -- node[lbl, right] {Cancel\\(supplier)} (cancelled);
+\end{tikzpicture}

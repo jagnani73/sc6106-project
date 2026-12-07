@@ -1,0 +1,85 @@
+\section{Getting started}
+\label{sec:start}
+
+You need a desktop browser that MetaMask supports, one MetaMask account for each company, and a small amount of Sepolia ETH in each account.
+
+\subsection{Install MetaMask and select Sepolia}
+
+\begin{enumerate}
+  \item Go to \url{https://metamask.io} and install the MetaMask extension for your browser.
+  \item Open MetaMask and create a new wallet.
+  \item[] \warning{Never give your Secret Recovery Phrase to anybody. InvoiceChain never asks for it. A person with the phrase controls all your accounts.}
+  \item Write down the Secret Recovery Phrase and keep it offline.
+  \item Open the network menu of MetaMask.
+  \item Turn on the setting that shows test networks.
+  \item Select Sepolia.
+\end{enumerate}
+
+\subsection{Get Sepolia ETH}
+
+\begin{enumerate}
+  \item In MetaMask, copy the address of your account.
+  \item Open a public Sepolia faucet. To find one, search the web for \enquote{Sepolia faucet}.
+  \item Paste your address into the faucet and request Sepolia ETH.
+  \item Wait until the Sepolia ETH shows in MetaMask.
+\end{enumerate}
+
+Some faucets set conditions. If one refuses, try another.
+
+\subsection{Open the app}
+
+Open the app URL: \appurl. The home page (Figure~\ref{fig:home}) explains the process. Its \ui{Platform figures} show live totals, for example the invoices financed and the duplicate invoices blocked. The invoice and company figures come from the blockchain. The duplicate count comes from the InvoiceChain database: it counts the uploads that the app refused as duplicates.
+
+\note{The app runs on a free host. After 15~minutes without visits, the host stops the app. The first page load after that can take about one minute.}
+
+\shot{0.45\linewidth}{01-home.png}{The home page, signed out.}{fig:home}
+
+The header has the links \ui{Supplier}, \ui{Buyer} and \ui{Financier}. The platform verifier also sees \ui{Verifier}. After sign-in, the header shows your short address, your company name and status, your tSGD balance, and the \ui{Get tSGD} and \ui{Sign out} buttons.
+
+\subsection{Get tSGD}
+\label{sec:faucet}
+
+Financiers need tSGD to fund invoices, and buyers need it to repay them.
+\begin{enumerate}
+  \item Sign in (Section~\ref{sec:signin}).
+  \item In the header, click \ui{Get tSGD}.
+  \item Confirm the transaction in MetaMask.
+  \item Wait for the message \msg{Faucet: confirmed in block \ldots}. On Sepolia, its link \ui{View transaction} opens Etherscan.
+\end{enumerate}
+
+Your balance increases by 100,000~\tsgd. Each account can do this once in 24~hours.
+
+\subsection{How an action works}
+\label{sec:actions}
+
+On-chain actions are MetaMask transactions and cost gas. Off-chain actions change only the InvoiceChain database and cost no gas (Table~\ref{tab:onchain}).
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{On-chain and off-chain actions.}
+  \label{tab:onchain}
+  \begin{tabularx}{\linewidth}{@{}L{2.4cm}Y@{}}
+    \toprule
+    Kind & Actions \\
+    \midrule
+    On-chain (gas) &
+      \ui{Get tSGD}; \ui{Register on-chain}; \ui{Cancel}; \ui{List on the market}; \ui{Delist}; \ui{Confirm}; \ui{Reject} (buyer); \ui{Repay}; \ui{Fund}; \ui{Mark default}; \ui{Verify on-chain}; \ui{Suspend}; \ui{Restore}; \ui{Make financier}; \ui{Remove financier role}; \ui{Update fee}; \ui{Update grace period}; \ui{Pause new listings and funding}; \ui{Unpause}. \ui{Repay} and \ui{Fund} can need one more transaction for the approval. \\
+    \addlinespace
+    Off-chain (no gas) &
+      Sign-in (a signature only); \ui{Submit application}; \ui{Apply again}; saving a draft; \ui{Delete draft}; \ui{Reject} (verifier, for an application); \ui{Sync events now}; \ui{Verify document against the chain}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{enumerate}
+  \item Click the action button.
+  \item If the action cannot be undone, read the dialog. Click the confirm button, or click \ui{Go back} to stop.
+  \item The app checks the action against the blockchain first. If the action would fail, read the reason. MetaMask does not open, and you pay no gas.
+  \item When the message \msg{\ldots: confirm in your wallet.} shows, confirm the transaction in MetaMask.
+  \item Wait for the message \msg{\ldots: confirmed in block \ldots}. The page then updates.
+\end{enumerate}
+
+Messages show in the lower-left corner. Click a message to close it.
+
+\note{Keep the page open until the confirmation message shows. The app then reports the transaction to the server. If you close the page earlier, the transaction still completes, and it shows after the next sync (Section~\ref{sec:trouble-tx}).}

@@ -68,7 +68,7 @@ flowchart LR
 - **Failed events.** If the server cannot apply an event, it stores the error with the event and retries at every sync. `GET /api/stats` reports the count as `failedEvents`, and the verifier page warns when it is above zero.
 - **Off-chain data.** Invoice numbers, documents and descriptions stay in the database. Only their keccak256 hashes go on-chain. The invoice page recomputes the document hash in the browser and compares it with the registry.
 - **Wallet sign-in.** The API uses a Sign-In with Ethereum style message (EIP-4361). The server checks that the signature recovers to the claimed address. A signature costs no gas.
-- **Impact figures.** `GET /api/stats` computes platform figures from the indexed data: financed volume, average discount, time to confirm and to fund, repayment rate and blocked duplicate attempts. The supplier page records each duplicate rejection once per supplier, kind and existing invoice.
+- **Impact figures.** `GET /api/stats` computes platform figures. Most come from the indexed chain data: financed volume, average discount, time to confirm and to fund, and repayment rate. The count of blocked duplicates comes from the off-chain `duplicate_attempts` table: `POST /api/invoices` stores each upload that it refuses as a duplicate, and the figure counts each supplier, kind and existing invoice once. A duplicate that reverts on-chain is not counted.
 
 ### Pages and API
 
@@ -84,7 +84,7 @@ flowchart LR
 | `/api/companies`, `/api/companies/<wallet>/reject` | Applications and the company list |
 | `/api/invoices`, `/api/invoices/<id>`, `/api/invoices/<id>/document` | Invoices and their documents |
 | `/api/tokens/<id>` | ERC-721 token metadata |
-| `/api/config`, `/api/stats` | Chain configuration and platform figures |
+| `/api/config`, `/api/stats` | Chain configuration, the invoice list limit (`listLimit`) and platform figures |
 | `/api/tx`, `/api/sync` | The only routes that write chain data |
 
 A draft is an invoice that the supplier uploaded but did not yet register on-chain. An upload with the same terms reuses the existing draft. A new upload never deletes a draft, because its registration may still be in flight; the supplier deletes old drafts from the supplier page. A draft links to its token when the `InvoiceCreated` event matches every term.
@@ -117,6 +117,7 @@ Sepolia deployment (`deployments/sepolia.json`):
 | Face value | From 1.00 to 1,000,000,000 tSGD, with at most 2 decimals |
 | Document | PDF, PNG or JPEG, up to 2 MB |
 | Invoice number | The API hashes a canonical form: upper case, letters A-Z and digits 0-9 only, every separator removed. `inv-2026-003`, `INV 2026 003` and `INV2026003` give the same key. The API refuses other letters and digits, for example look-alike Cyrillic letters. The page shows the number as typed, in upper case. |
+| Invoice lists | `GET /api/invoices` returns at most 200 invoices (`LIST_LIMIT`): the newest first, or in the marketplace the earliest due date first. A table that reaches the limit shows "Only the first 200 rows are shown." under it. |
 | Transaction reports | `POST /api/tx` accepts 60 reports per wallet per minute on each server worker |
 
 ### Security measures

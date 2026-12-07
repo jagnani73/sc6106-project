@@ -77,7 +77,8 @@ Ganache has no `personal_sign`; the test wallet maps it to `eth_sign`, which sig
 - Only `POST /api/tx` and `POST /api/sync` write chain data. Both read logs from the node, never from the client.
 - Escape every dynamic string in page scripts with `App.escape` before you put it in `innerHTML`.
 - Page scripts never open a wallet window on load. Read contracts with `App.readContracts()`. Call `App.wallet()` only from a user action: it prompts, switches the network and checks that `/api/me` still matches the wallet account.
-- Decide "past due" and compute yields with chain time (`App.chainNow()`), never the browser clock. Show dates and times in Singapore time.
+- Decide "past due" and compute yields with chain time (`App.chainNow()`), never the browser clock. Show dates and times in Singapore time. Label an invoice "overdue" only through `App.overdue` (funded or defaulted, and past due).
+- `GET /api/invoices` returns at most `LIST_LIMIT` rows, which `/api/config` reports as `listLimit`. Call `App.listLimitNote(tbody, list)` on every redraw of an invoice table.
 - Send payments (fund, repay) through `App.sendPayment`: it checks the balance, simulates, shows a review, and only then asks for the approval.
 - Bind each row button to the invoice object it was drawn for, never to an index into an array that a reload can replace.
 - `App.action` holds a row by its `data-key` while the action runs: every redraw of that row comes out disabled. A dialog opened from a row must carry the row's `data-key`. `App.sendPayment` allows one payment at a time.

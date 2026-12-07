@@ -1,0 +1,29 @@
+\section{The invoice page}
+\label{sec:invoice-page}
+
+To open the page of an invoice, click its token number, for example \ui{\#1}, in any table. In the marketplace, click \ui{Review}. The supplier, the buyer, the financier and the verifier can open it. A financier company can also open it while the invoice is \status{listed}.
+
+\shotpair{}{14-invoice-detail-verify.png}{The invoice page, with a \ui{match} result.}{fig:invoice}
+  {}{15-invoice-timeline.png}{The on-chain timeline, from registration to repayment.}{fig:timeline}
+
+\paragraph{The details.} The heading shows the token number, the status, the invoice number and the description (Figure~\ref{fig:invoice}). \ui{Terms} gives the parties, the amounts, the discount, the yield and the dates. \ui{On-chain evidence} gives the token id, the registration transaction, the document hash, the invoice number hash and the registry key.
+
+\paragraph{The timeline.} \ui{Timeline} lists every on-chain event of the invoice, the oldest first (Figure~\ref{fig:timeline}). Each entry gives the time in SGT, the event, the contract, the block and a link to the transaction. A late repayment adds \enquote{after the due date}.
+
+\paragraph{The document.} Click \ui{Open document}. The document opens in a new browser tab, where you can save a copy.
+
+\subsection{Verify the document}
+\label{sec:verify}
+
+This check shows whether the stored document is the one that the supplier registered. Your browser downloads the document, calculates its hash, and compares it with the hash in the registry.
+\begin{enumerate}
+  \item Click \ui{Verify document against the chain}.
+  \item Read the result under the button.
+\end{enumerate}
+
+\begin{itemize}
+  \item \ui{match}: \msg{The document hashes to \ldots, the same value read live from the registry contract.} The document is the registered one. If the app cannot read the registry through your wallet, it uses the registration event, and the message ends with \enquote{from the InvoiceCreated event}.
+  \item \ui{mismatch}: \msg{The document hashes to \ldots, but the chain holds \ldots} The stored file is not the registered document. Do not confirm or fund the invoice. Tell the platform verifier.
+  \item \msg{This invoice is not on-chain yet.} The invoice is a draft, so there is no hash on-chain.
+  \item \msg{This wallet can no longer read the document, so it was not checked.} For example, another financier funded the invoice, or your sign-in ended. Reload the page.
+\end{itemize}

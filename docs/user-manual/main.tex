@@ -1,0 +1,121 @@
+\documentclass[11pt,a4paper]{article}
+
+% Preamble copied from report/main.tex, so that the report and the manual look the same. No bibliography.
+
+% ---------------------------------------------------------------- layout and fonts
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{parskip}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{1.2em}{0.5em}
+\titlespacing*{\subsection}{0pt}{0.9em}{0.3em}
+
+% ---------------------------------------------------------------- content
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}  % ragged-right text column
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}          % ragged-right tabularx column
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=*}
+\usepackage{multicol}
+\usepackage{xcolor}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf}
+\usepackage{float}  % [H] keeps the last table on the page of its section
+% Many screenshots: let a figure share a page with text instead of taking a page of its own.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, breaklines=true, frame=single, columns=fullflexible}
+
+% ---------------------------------------------------------------- diagrams
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, shapes.multipart, fit, calc, backgrounds}
+
+\usepackage{csquotes}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+
+% ---------------------------------------------------------------- project macros
+\newcommand{\tsgd}{tSGD}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fcode}[1]{{\fontsize{6}{7}\selectfont\ttfamily #1}}  % code inside small diagram boxes
+% Open items. Remove every \todo before submission.
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{#1}}}
+\newcommand{\appurl}{\todo{to be added after deployment}}
+
+% ---------------------------------------------------------------- manual macros
+\newcommand{\ui}[1]{\textbf{#1}}              % a button, field, heading or column label, as the app shows it
+\newcommand{\status}[1]{\textsf{#1}}          % an invoice or company status, as the app shows it
+\newcommand{\msg}[1]{\enquote{#1}}            % a message, word for word as the app shows it
+\definecolor{warnline}{rgb}{0.6,0.1,0.1}
+\definecolor{noteline}{rgb}{0.15,0.3,0.55}
+\newcommand{\calloutbox}[4]{%
+  \par\noindent\fcolorbox{#1}{#2}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
+    \textbf{\textcolor{#1}{#3}} #4}}\par}
+\newcommand{\warning}[1]{\calloutbox{warnline}{red!4}{Warning:}{#1}}
+\newcommand{\note}[1]{\calloutbox{noteline}{blue!3}{Note:}{#1}}
+% A screenshot from docs/screenshots. Optional #1: extra \includegraphics keys, for example
+% "trim=364 235 380 235, clip" (left bottom right top; the PNG files have no DPI, so 1 px = 1 bp).
+% #2: width, #3: file name, #4: caption, #5: label.
+\newcommand{\shot}[5][]{%
+  \begin{figure}[!htbp]
+    \centering
+    \fbox{\includegraphics[width=#2, #1]{../screenshots/#3}}
+    \caption{#4}
+    \label{#5}
+  \end{figure}}
+% Two screenshots side by side, each with its own caption. Arguments: optional keys, file, caption and
+% label of the left one, then the same for the right one.
+\newcommand{\shotpair}[8]{%
+  \begin{figure}[!htbp]
+    \centering
+    \begin{minipage}[t]{0.485\linewidth}
+      \centering
+      \fbox{\includegraphics[width=\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax, #1]{../screenshots/#2}}
+      \caption{#3}
+      \label{#4}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.485\linewidth}
+      \centering
+      \fbox{\includegraphics[width=\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax, #5]{../screenshots/#6}}
+      \caption{#7}
+      \label{#8}
+    \end{minipage}
+  \end{figure}}
+
+\title{InvoiceChain: User Manual}
+\date{December 2026}
+
+\begin{document}
+
+\input{sections/titlepage}
+
+\setcounter{tocdepth}{1}
+\tableofcontents
+\vspace{1.5em}
+
+\input{sections/introduction}
+\input{sections/getting-started}
+\input{sections/sign-in}
+\input{sections/supplier}
+\input{sections/buyer}
+\input{sections/financier}
+\input{sections/verifier}
+\input{sections/invoice-page}
+\input{sections/troubleshooting}
+\input{sections/limits}
+
+\end{document}

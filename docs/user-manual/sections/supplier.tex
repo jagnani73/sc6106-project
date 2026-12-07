@@ -1,0 +1,149 @@
+\section{For suppliers}
+\label{sec:supplier}
+
+The \ui{Supplier} page has the \ui{New invoice} form and the \ui{My invoices} table (Figures~\ref{fig:new-invoice} and~\ref{fig:invoices}).
+
+\subsection{Create an invoice}
+\label{sec:create}
+
+Table~\ref{tab:invoice-fields} gives the rules of the form. The dates use the Singapore calendar.
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{The fields of the \ui{New invoice} form.}
+  \label{tab:invoice-fields}
+  \begin{tabularx}{\linewidth}{@{}L{3.1cm}Y@{}}
+    \toprule
+    Field & Rules \\
+    \midrule
+    \ui{Buyer} & A verified company other than yours. There is no default. A buyer shows in the list only after its verification. \\
+    \ui{Invoice number} & Up to 64 characters: the letters A to Z, the digits 0 to 9, and separators such as spaces, hyphens and slashes. \\
+    \ui{Face value (tSGD)} & From 1.00 to 1,000,000,000, with at most 2 decimals. \\
+    \ui{Issue date} & Today or earlier. The form fills in today. \\
+    \ui{Due date} & From today to 364 days after today. The invoice falls due at 23:59:59 SGT on this date. \\
+    \ui{Description} & Optional. Up to 1,000 characters. \\
+    \ui{Invoice document} & A PDF, PNG or JPEG file of 2~MB or less. The file content must match its type. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{enumerate}
+  \item In \ui{Buyer}, select the company that owes you the amount.
+  \item Type the \ui{Invoice number} and the \ui{Face value (tSGD)}.
+  \item Check the \ui{Issue date}, and select the \ui{Due date}.
+  \item Optional: in \ui{Description}, type what you delivered.
+  \item In \ui{Invoice document}, attach the invoice file.
+  \item[] \warning{You cannot edit an invoice after registration. Check the buyer, the face value and the due date first.}
+  \item Click \ui{Save and register on-chain}.
+  \item When the message \msg{Draft saved. Now confirm the registration in your wallet.} shows, confirm the transaction in MetaMask.
+  \item Wait for the message \msg{Register invoice: confirmed in block \ldots}
+\end{enumerate}
+
+The invoice shows in \ui{My invoices} with a token number and the status \status{pending}. The buyer now sees it. The app first saves the invoice as a draft, then registers it on-chain. If the registration fails or you reject it, the message ends with \msg{The draft is saved in the list below.}
+
+\shotpair{}{07-supplier-new-invoice.png}{The \ui{New invoice} form, filled in.}{fig:new-invoice}
+  {}{08-supplier-invoices.png}{\ui{My invoices}, with invoices in six statuses and the actions for each.}{fig:invoices}
+
+\subsection{The duplicate check}
+\label{sec:duplicates}
+
+Before the app saves an invoice, it asks the registry for an earlier invoice that still holds the same number, supplier and buyer, or the same document and supplier. If the registry has one, the app refuses the new invoice and saves no draft. The message is \msg{This invoice number already backs invoice \#\ldots{} for this buyer. It cannot be financed twice.} or \msg{This document already backs invoice \#\ldots. It cannot be financed twice.} The same messages show if \ui{Register on-chain} meets a duplicate.
+
+\paragraph{How the app compares invoice numbers.} The app keeps only the letters and digits, in upper case. It removes every other character. Thus numbers that differ only in separators or letter case are the same (Table~\ref{tab:numbers}). The page shows the number as you typed it, in upper case and without extra spaces. The app refuses letters from other alphabets, for example a Cyrillic letter that looks like a Latin one.
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{How the app compares invoice numbers.}
+  \label{tab:numbers}
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    You type & The app compares & Result \\
+    \midrule
+    \code{INV-2026-001} & \code{INV2026001} & \\
+    \code{INV 2026 001} & \code{INV2026001} & Same number as \code{INV-2026-001} \\
+    \code{inv/2026/001} & \code{INV2026001} & Same number as \code{INV-2026-001} \\
+    \code{INV-2026-01} & \code{INV202601} & A different number \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Every registered invoice keeps its number and document, also after repayment. Only a \status{rejected} or \status{cancelled} invoice frees them. The check finds exact copies only. The confirmation of the buyer is the final check.
+
+\subsection{Drafts}
+\label{sec:drafts}
+
+A draft is an invoice that the app saved but did not register on-chain. Its \ui{Token} column shows \ui{draft}, and the buyer cannot see it. To register it, click \ui{Register on-chain} and confirm the transaction in MetaMask. A new upload with the same terms updates the existing draft. A new upload never deletes another draft.
+
+To delete a draft:
+\begin{enumerate}
+  \item[] \warning{The app deletes the document with the draft. You cannot undo this.}
+  \item In the draft row, click \ui{Delete draft}.
+  \item In the dialog, click \ui{Delete draft}.
+\end{enumerate}
+
+If the app shows \msg{This invoice is already registered on-chain. Refresh in a minute instead of deleting it.}, the registration succeeded. Reload the page after one minute.
+
+\subsection{Cancel an invoice}
+
+You can cancel a \status{pending} or a \status{confirmed} invoice. The number and the document are then free, so you can register a corrected invoice.
+\begin{enumerate}
+  \item[] \warning{Nobody can finance or restore a cancelled invoice.}
+  \item In the invoice row, click \ui{Cancel}.
+  \item Read the dialog, then click \ui{Cancel invoice}.
+  \item Confirm the transaction in MetaMask.
+\end{enumerate}
+
+\subsection{List an invoice for financing}
+\label{sec:list}
+
+You can list a \status{confirmed} invoice before its due date while the market is open. The supplier and the buyer must both be active.
+\begin{enumerate}
+  \item In the invoice row, click \ui{List}. The dialog \ui{List invoice for financing} opens (Figure~\ref{fig:list}).
+  \item In \ui{Ask price (tSGD)}, type your price, and read the preview under it.
+  \item Click \ui{List on the market}.
+  \item Confirm the transaction in MetaMask.
+\end{enumerate}
+
+The status changes to \status{listed}, and financiers see the invoice. The ask price must be above 0 and below the face value, with at most 2 decimals. It must leave you at least 0.01~\tsgd{} after the fee. The fee rate and the grace period at listing stay fixed for this listing.
+
+\paragraph{The preview, with numbers.} In Figure~\ref{fig:list}, the face value is 15,375.50~\tsgd{} and the ask price is 15,068.00~\tsgd. The discount is $307.50 / 15{,}375.50 = 2.00\%$. The fee is $0.5\% \times 15{,}068.00 = 75.34$. You receive $15{,}068.00 - 75.34 = 14{,}992.66$~\tsgd{} at funding. The yield is what a financier earns in one year at this price.
+
+\shot[trim=364 235 380 235, clip]{0.48\linewidth}{09-supplier-list-dialog.png}{The \ui{List invoice for financing} dialog with the fee preview.}{fig:list}
+
+\paragraph{Delist.} To withdraw a \status{listed} invoice before a financier funds it, click \ui{Delist} and confirm the transaction in MetaMask. The status changes back to \status{confirmed}. To change the ask price, delist the invoice and list it again.
+
+\paragraph{After funding.} The ask price less the fee goes to your account at once, and the row shows \enquote{Received \ldots~tSGD at funding}. You keep this payout if the buyer pays late or does not pay. A note next to a disabled button gives the reason, for example \ui{past due} or \ui{market paused} (Section~\ref{sec:trouble}).
+
+\subsection{What each status means}
+\label{sec:statuses}
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{Invoice statuses and the actions of the supplier in each.}
+  \label{tab:statuses}
+  \begin{tabularx}{\linewidth}{@{}lYL{3.5cm}@{}}
+    \toprule
+    Status & Meaning & Supplier actions \\
+    \midrule
+    \status{draft} & Saved in the app, not on-chain. Only the supplier and the verifier see it. & \ui{Register on-chain}, \ui{Delete draft} \\
+    \status{pending} & On-chain. Waits for the buyer to confirm or reject it. & \ui{Cancel} \\
+    \status{confirmed} & The buyer confirmed the debt on-chain. & \ui{List}, \ui{Cancel} \\
+    \status{rejected} & The buyer rejected it. Its number and document are free again. & None \\
+    \status{cancelled} & The supplier cancelled it. Its number and document are free again. & None \\
+    \status{listed} & For sale on the market at the ask price. & \ui{Delist} \\
+    \status{funded} & A financier paid the ask price and holds the invoice token. & None \\
+    \status{repaid} & The buyer paid the face value to the token holder. & None \\
+    \status{defaulted} & The financier marked it as unpaid after the due date and the grace period. The buyer can still repay. & None \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \resizebox{0.95\linewidth}{!}{\input{figures/states}}
+  \caption{How an invoice moves between statuses. Each arrow shows the button and the role that acts.}
+  \label{fig:states}
+\end{figure}

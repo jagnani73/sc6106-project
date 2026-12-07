@@ -1,0 +1,75 @@
+\section{For the platform verifier}
+\label{sec:verifier}
+
+Sign in with the verifier account, which needs no company. The header then shows \enquote{Platform verifier} and the \ui{Verifier} link. Each on-chain action needs a role in the contracts. On Sepolia, the deployer account holds all these roles.
+
+\shotpair{}{05-verifier.png}{The \ui{Verifier} page: the deployment checks and a pending application.}{fig:verifier}
+  {}{06-verifier-applications-companies.png}{Lower on the \ui{Verifier} page: the companies and the market settings.}{fig:companies}
+
+\subsection{Deployment checks and \enquote{Sync events now}}
+
+Each row of \ui{Deployment checks} must show \ui{yes} (Figure~\ref{fig:verifier}): \ui{Registry is linked to this market contract}, \ui{Signed-in wallet has VERIFIER\_ROLE}, \ui{Signed-in wallet is market admin} and \ui{Signed-in wallet has PAUSER\_ROLE}. The market needs PAUSER\_ROLE for \ui{Pause new listings and funding} and \ui{Unpause}. If your wallet is on another network, click the \ui{Connect wallet} button under the message.
+
+A page load reads a limited number of new blocks. \ui{Sync events now} reads up to 100,000 blocks. Use it after a long time without visits, or when a change made outside the app does not show.
+\begin{enumerate}
+  \item Click \ui{Sync events now}.
+  \item If the message ends with \msg{Click \enquote{Sync events now} again.}, click it again.
+  \item Stop when the message says \msg{The index is up to date to block \ldots}
+\end{enumerate}
+
+\subsection{Pending applications}
+
+Each row shows the requested role, \ui{business} or \ui{financier}. The badge \ui{claimed by several wallets} means that more than one account applied with this UEN. Check the name and the UEN against an official source, for example the register of the Accounting and Corporate Regulatory Authority (ACRA).
+
+\paragraph{Verify.}
+\begin{enumerate}
+  \item[] \warning{Verification puts the account, a hash of the UEN, the name and the financier role on-chain. Nobody can change the name or the UEN later.}
+  \item In the row, click \ui{Verify on-chain}.
+  \item If other accounts claimed the same UEN, read the dialog. Their applications will be rejected. Click \ui{Verify}.
+  \item Confirm the transaction in MetaMask.
+\end{enumerate}
+
+\paragraph{Reject.} A rejection is off-chain.
+\begin{enumerate}
+  \item In the row, click \ui{Reject}.
+  \item In \ui{Reason shown to the applicant}, type the reason (up to 500 characters).
+  \item Click \ui{Reject}.
+\end{enumerate}
+The application moves to \ui{Rejected applications}. The applicant sees the reason and can apply again.
+
+\subsection{Companies}
+
+\ui{Companies} lists the verified and suspended companies (Figure~\ref{fig:companies}). For each action below, read the dialog, click its confirm button, and confirm the transaction in MetaMask.
+\begin{itemize}
+  \item \ui{Suspend}: the company cannot register, list or fund invoices. Nobody can register an invoice with it as the buyer, or list or fund an invoice where it is the supplier or the buyer. It can still confirm, reject, cancel and delist invoices, repay, mark defaults and delete its drafts (Section~\ref{sec:signin}). The dialog button is \ui{Suspend}.
+  \item \ui{Restore}: the company is active again. There is no dialog.
+  \item \ui{Make financier} or \ui{Remove financier role}: a financier sees listed invoices and their documents, and can fund them. The dialog buttons are \ui{Make financier} and \ui{Remove role}.
+\end{itemize}
+
+\subsection{Market settings}
+
+The fee and the grace period apply to new listings only. An existing listing keeps its values.
+\begin{itemize}
+  \item \ui{Platform fee for new listings (basis points, 500 at most)}: 100 basis points are 1\%. For example, 50 basis points of 8,250.00~\tsgd{} are 41.25~\tsgd. Check the \ui{Treasury wallet}, which receives the fees. Click \ui{Update fee}.
+  \item Grace period, in hours, 720 at most: 24 hours are 1~day. The label shows the current value, for example \enquote{Now 1 day.} Click \ui{Update grace period}.
+\end{itemize}
+Then confirm the transaction in MetaMask.
+
+\paragraph{Pause the market.} While the market is paused, nobody can list or fund invoices. Delisting, cancelling, repayments and defaults still work.
+\begin{enumerate}
+  \item[] \warning{A pause stops all new listings and funding at once. Tell the users first.}
+  \item Click \ui{Pause new listings and funding}.
+  \item Read the dialog, then click \ui{Pause market}.
+  \item Confirm the transaction in MetaMask.
+\end{enumerate}
+To reopen the market, click \ui{Unpause} and confirm the transaction in MetaMask.
+
+\subsection{All invoices and the failed-events warning}
+
+\ui{All invoices} lists the invoices of all companies, drafts included.
+
+If the server cannot apply an event from the blockchain, the page shows a warning such as \msg{2 indexed chain events fail to apply, so some invoices or companies may show an old state. Each sync retries them. Check the server log for the cause.}
+\begin{enumerate}
+  \item Click \ui{Sync events now}. Each sync tries the failed events again.
+  \item If the warning stays, ask the server operator to read the server log.
+\end{enumerate}

@@ -1,0 +1,65 @@
+\section{Messages and troubleshooting}
+\label{sec:trouble}
+
+The messages are quoted word for word. In a message, \enquote{\ldots} stands for a value such as an account, a block or an amount.
+
+\subsection{Wallet and sign-in}
+
+\begin{itemize}[itemsep=3pt]
+  \item \msg{MetaMask is not installed. Install it from metamask.io, then reload this page.} Install MetaMask (Section~\ref{sec:start}) and reload the page.
+  \item \textbf{Wrong network.} The banner \msg{Your wallet is on another network.} shows under the header, with the button \ui{Switch to the Sepolia test network}.
+    \begin{enumerate}
+      \item Click \ui{Switch to the Sepolia test network}.
+      \item Approve the switch in MetaMask. The page reloads.
+    \end{enumerate}
+    If the app then shows \msg{Switch your wallet to the Sepolia test network (chain id 11155111).}, select Sepolia in MetaMask yourself.
+  \item \textbf{Wrong account.} The banner \msg{Your wallet is on a different account from the one you signed in with (\ldots). Switch back to that account, or sign out and sign in again.} The app acts only as the account that signed in. Select that account in MetaMask again. To use the new account instead, click \ui{Sign out}, then sign in with the new account.
+  \item \msg{This browser is now signed in as \ldots, probably from another tab. Reload the page before you continue.} Reload the page.
+  \item \msg{Your sign-in has expired. Reload the page and sign in again.} A sign-in ends after 8 hours without use. Sign in again.
+  \item \msg{The sign-in message expired. Try again.} You did not sign within 10 minutes. Sign in again.
+  \item \msg{You rejected the request in your wallet.} Nothing changed.
+\end{itemize}
+
+\subsection{Transactions and the server}
+\label{sec:trouble-tx}
+
+The server keeps a copy of the on-chain data. The page reports each transaction to the server. Page loads also start a sync, which the server runs at most once every 20 seconds. A sync reads events up to two blocks below the newest block. Thus a change made outside the app, for example on Etherscan, shows two blocks later.
+
+\begin{itemize}[itemsep=3pt]
+  \item \msg{Waiting for the network to include your last transaction\ldots} The node of MetaMask has not seen your last transaction yet. Wait: the action continues by itself.
+  \item \msg{The transaction is on-chain, but the server has not indexed it yet. It appears after the next sync: refresh the page in a minute.} The transaction succeeded, but the node of the server is behind. Reload the page after one minute. The verifier can also click \ui{Sync events now}.
+  \item \msg{The server could not apply part of this transaction. It retries at each sync; the verifier sees the count on the admin page.} The page can show an old status for a while. Tell the verifier.
+  \item \msg{This invoice is already funded on-chain, so this action no longer applies. The list reloads now. \ldots} Somebody changed the invoice first. The status in the message can differ. Wait for the list to reload.
+  \item \msg{The transaction reverted on-chain. Refresh the page and try again.} Reload the page and check the status.
+\end{itemize}
+
+\subsection{Market paused and company suspended}
+
+\begin{itemize}[itemsep=3pt]
+  \item \msg{The market is paused by the operator.} Nobody can list or fund invoices. The buttons show \ui{market paused}. Delisting, cancelling, repayments and defaults still work. Wait until the verifier unpauses the market.
+  \item \msg{Your wallet is not a verified, active company. Contact the verifier.} Your company is suspended or not verified. Contact the verifier.
+  \item \msg{The company with wallet \ldots{} on this invoice is suspended or not verified. This action is blocked until the verifier restores that company.} The buttons show \ui{supplier suspended} or \ui{buyer suspended}. Wait for the verifier.
+\end{itemize}
+
+\subsection{tSGD, gas and payments}
+
+\begin{itemize}[itemsep=3pt]
+  \item \msg{This wallet used the faucet in the last 24 hours.} Try again 24 hours after your last use.
+  \item \msg{Not enough tSGD in this wallet. Use \enquote{Get tSGD} first.} Click \ui{Get tSGD}, then try again.
+  \item MetaMask reports too little ETH for gas. Get more Sepolia ETH from a faucet.
+  \item Section~\ref{sec:fund} explains the other payment messages.
+\end{itemize}
+
+\subsection{Past due and form messages}
+
+\begin{itemize}[itemsep=3pt]
+  \item \msg{The invoice is past its due date.}, or the notes \ui{past due} and \ui{cannot be funded}. Nobody can list or fund an invoice from 23:59:59 SGT on its due date. The buyer can still repay it, and can still confirm a \status{pending} invoice. The supplier can still cancel a \status{pending} or \status{confirmed} invoice.
+  \item \msg{The due date and the grace period have not passed yet.} Wait until the grace period ends.
+  \item \msg{The due date must be between today and 364 days from today.}, \msg{The issue date cannot be in the future.}, \msg{The face value must be from 1.00 to 1,000,000,000 tSGD.} or \msg{Enter the face value with at most 2 decimals.} Correct the field (Table~\ref{tab:invoice-fields}).
+  \item \msg{The document must be a PDF, PNG or JPEG file.}, \msg{The document must be 2 MB or smaller.} or \msg{The file content does not match its type. Upload a real PDF, PNG or JPEG.} Attach another file.
+\end{itemize}
+
+\subsection{An invoice registered outside the app}
+\label{sec:outside}
+
+A person can call the registry contract directly, for example from Etherscan. The app then has no number, description or document for the invoice. The invoice page shows \enquote{Registered outside the app} and no document buttons. The buyer sees \ui{Confirm without a document} and the note \msg{No document is stored. Check this debt with the supplier first.} A buyer must check the debt with the supplier by email or phone before it confirms. A financier cannot review a document for such an invoice.

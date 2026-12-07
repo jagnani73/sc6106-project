@@ -1,0 +1,71 @@
+\section{Sign in and apply}
+\label{sec:signin}
+
+Each company signs in with one wallet account and applies for verification once. The verifier then links the UEN of the company to that account on-chain. One UEN maps to one account.
+
+\subsection{Sign in}
+
+You sign in with a signature, not a transaction. The signature proves that you own the account. It costs no gas.
+\begin{enumerate}
+  \item On the home page, click \ui{Onboard your company}.
+  \item Click \ui{Connect and sign in} (Figure~\ref{fig:onboard-start}). The \ui{Connect wallet} button in the header does the same on every page.
+  \item[] \note{Select only one account. If you select more than one, the app disconnects them and asks again.}
+  \item In MetaMask, select the account of your company and connect it.
+  \item If MetaMask asks to switch to Sepolia, approve the switch.
+  \item In MetaMask, read the sign-in message and sign it.
+\end{enumerate}
+
+The page reloads and the header shows your account. A sign-in ends after 8~hours without use. To use another account, click \ui{Sign out}, then sign in again. \ui{Sign out} also disconnects the account from the app in MetaMask.
+
+\shotpair{trim=0 373 0 0, clip}{03-onboard-signed-out.png}{The onboarding page before sign-in.}{fig:onboard-start}
+  {}{04-onboard-pending-locked.png}{A pending application. The fields are locked.}{fig:pending}
+
+\subsection{Apply for verification}
+\label{sec:apply}
+
+After sign-in, the page shows \ui{Step 2 of 2: apply for verification}. The application is off-chain.
+\begin{enumerate}
+  \item In \ui{Registered company name}, type the registered name of your company.
+  \item In \ui{UEN}, type the UEN in one of the formats of Table~\ref{tab:uen}.
+  \item In \ui{Contact email}, type an address where the verifier can reach you.
+  \item If your company is a bank or a licensed financier, select \ui{We fund invoices (bank or licensed financier)}.
+  \item Click \ui{Submit application}.
+\end{enumerate}
+
+The message \msg{Application submitted.} shows, and the status changes to \status{pending}. The financier box is a request. The verifier decides whether your company gets the financier role.
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{UEN formats that the app accepts. The app changes letters to upper case.}
+  \label{tab:uen}
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    Entity & Format & Example \\
+    \midrule
+    Business & 8 digits, 1 letter & \code{12345678A} \\
+    Local company & 9 digits, 1 letter & \code{201912345A} \\
+    Other entity & T, S or R; 2 digits; 2 letters; 4 digits; 1 letter & \code{T09LL0001B} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{While the application is pending}
+
+The verifier reviews the details that you sent, so the page locks them (Figure~\ref{fig:pending}). You cannot edit a pending application. To correct it:
+\begin{enumerate}
+  \item Ask the platform verifier, by email or phone, to reject the application.
+  \item After the rejection, reload the \ui{Company onboarding} page and read the reason.
+  \item Correct the details.
+  \item Click \ui{Apply again}.
+\end{enumerate}
+
+\subsection{Verification, rejection and suspension}
+
+\paragraph{Verified.} The verifier registers on-chain your account, a hash of your UEN, your company name and the financier role. The app then shows the name that the verifier registered.
+
+\paragraph{Rejected.} The page shows the status \status{rejected} and the reason. Correct the details and click \ui{Apply again}. If the verifier verifies another account with your UEN, the reason is \msg{This UEN was verified for another wallet.}
+
+\paragraph{Suspended.} A suspended company cannot register, list or fund invoices. It can still confirm, reject, repay, cancel, delist, delete drafts and mark defaults. Nobody can register, list or fund an invoice whose supplier or buyer is suspended.
+
+Without a verified company, the role pages show \msg{Your wallet has no company yet. Apply for verification.} or \msg{Your company is pending. See your application.}

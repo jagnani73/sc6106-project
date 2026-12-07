@@ -1,0 +1,58 @@
+\section{What InvoiceChain does}
+\label{sec:intro}
+
+InvoiceChain is a web application for invoice financing on the Ethereum Sepolia test network. A supplier that waits for a buyer to pay can sell the invoice to a financier at a discount. The supplier thus gets cash before the due date. On the due date, the buyer pays the full amount to the financier.
+
+A shared registry on the blockchain records every invoice. It refuses a second invoice with the same supplier, buyer and invoice number. It also refuses a second invoice from the same supplier with the same document. The registry cannot detect a copy with a new number and a new document. Therefore nobody can finance an invoice until its buyer confirms the debt from its own wallet.
+
+\paragraph{Example.} Acme Components registers an invoice for 8,420.00~\tsgd{} to Global Retail, due on 6~February 2027. Global Retail confirms it. Acme lists it at 8,250.00~\tsgd, and Lion City Capital funds it. Acme Components receives 8,208.75~\tsgd{} at once, and the platform keeps a fee of 41.25~\tsgd. By the due date, Global Retail pays 8,420.00~\tsgd{} to Lion City Capital, which earns 170.00~\tsgd.
+
+\subsection{The four roles}
+
+Every participant is a company that the platform verifier has verified. Each company uses one wallet account. A company can be a supplier on one invoice and a buyer on another. Only a company with the financier role can fund invoices.
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{Roles and the pages that they use.}
+  \label{tab:roles}
+  \begin{tabularx}{\linewidth}{@{}L{2.6cm}YL{1.8cm}@{}}
+    \toprule
+    Role & What it does & Page \\
+    \midrule
+    Supplier & Registers invoices that a buyer owes it. Lists confirmed invoices. Receives the ask price less the platform fee. & \ui{Supplier} \\
+    Buyer & Confirms or rejects the invoices that its suppliers registered. Repays the face value. & \ui{Buyer} \\
+    Financier & Funds listed invoices. Receives the repayment from the buyer. & \ui{Financier} \\
+    Platform verifier & Verifies companies and gives the financier role. Sets the fee and the grace period. Pauses the market. & \ui{Verifier} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\note{The screenshots come from a test deployment on a local test chain. On Sepolia, the onboarding text and the page footer name the network as \enquote{the Sepolia test network}. Transaction and address links, such as \ui{View transaction}, open Etherscan. The screenshots do not show MetaMask windows.}
+
+\subsection{Glossary}
+\label{sec:glossary}
+
+\begin{multicols}{2}
+\small\raggedright
+\begin{description}[leftmargin=1em, itemsep=2pt]
+  \item[Wallet] Software that holds the keys of your accounts and signs for you. Your account address (\code{0x} and 40 hexadecimal characters) identifies your company.
+  \item[MetaMask] A wallet that runs as a browser extension. InvoiceChain uses it for sign-in and for every transaction.
+  \item[Sepolia] A public Ethereum test network. Its coins and tokens have no money value.
+  \item[Transaction] A change to the blockchain that you confirm in MetaMask. The network adds it to a numbered block.
+  \item[On-chain, off-chain] On-chain data is on the blockchain, where anybody can read it. Off-chain data is in the InvoiceChain database. Documents and invoice numbers stay off-chain. Only their hashes (fixed-length fingerprints) go on-chain.
+  \item[Gas] The fee that the network charges for a transaction, paid in Sepolia ETH. A sign-in signature costs no gas.
+  \item[Sepolia ETH] The coin of the Sepolia network. Each account needs a small amount for gas. A Sepolia faucet gives it free.
+  \item[tSGD] The test Singapore dollar of InvoiceChain. Financiers pay and buyers repay in tSGD. It has no value. \ui{Get tSGD} gives 100,000~\tsgd{} once in 24~hours.
+  \item[Token] A record on the blockchain that an account holds. tSGD is a token that you count, like money. Each invoice is also a token, the \emph{invoice token}. One account holds it at a time, and that holder receives the repayment.
+  \item[UEN] Unique Entity Number: the registration number of a Singapore business, for example \code{201912345A}.
+  \item[Approval, allowance] An approval is a transaction that lets the market contract take an amount of tSGD from your wallet. The allowance is the amount that it can still take. For example, you approve 8,250.00 and fund an invoice for 8,250.00. The allowance goes from 8,250.00 to 0.
+  \item[Face value, ask price] The face value is the full amount that the buyer owes. The ask price is the lower price at which the supplier sells the invoice.
+  \item[Discount] $(\text{face value} - \text{ask price}) / \text{face value}$. For example, $(8{,}420.00 - 8{,}250.00) / 8{,}420.00 = 2.02\%$.
+  \item[Yield (APR)] The return of the financier over one year if the buyer pays on time. For example, 170.00 on 8,250.00 is 2.06\%. With 60 days to the due date, that is about $2.06\% \times 365 / 60 = 12.5\%$ a year.
+  \item[Platform fee] The part of the ask price that the platform keeps at funding: 0.5\% on Sepolia. For example, 0.5\% of 8,250.00 is 41.25.
+  \item[Due date] The day of payment. An invoice falls due at 23:59:59 Singapore time (SGT) on that day.
+  \item[Grace period, default] The grace period is the time after the due date before the financier can record a default: 1~day on Sepolia. A default records on-chain that the buyer did not pay in time.
+  \item[Invoice status] The state of an invoice, for example \status{pending}. See Table~\ref{tab:statuses} and Figure~\ref{fig:states}.
+\end{description}
+\end{multicols}

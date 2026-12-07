@@ -1,0 +1,45 @@
+\section{For buyers}
+\label{sec:buyer}
+
+The \ui{Buyer} page (Figure~\ref{fig:buyer}) lists the invoices that suppliers registered with your company as the buyer. \ui{Confirmed payables} is the total that you confirmed and did not repay yet. \ui{Waiting for your confirmation} counts the \status{pending} invoices.
+
+\shot{0.5\linewidth}{11-buyer.png}{The \ui{Buyer} page, with \ui{Confirm} and \ui{Reject} on a pending invoice and \ui{Repay} on a funded one.}{fig:buyer}
+
+\subsection{Review, confirm or reject an invoice}
+
+\begin{enumerate}
+  \item In the \status{pending} row, click \ui{View document}. The document opens in a new tab.
+  \item Compare it with your records: the supplier, the number, the amount, the due date and the goods.
+  \item Optional: click the token number, for example \ui{\#5}, and click \ui{Verify document against the chain} (Section~\ref{sec:verify}).
+  \item[] \warning{A confirmation records on-chain that you owe the face value on the due date. You cannot undo it.}
+  \item If you owe the amount, click \ui{Confirm}. If the invoice is wrong, click \ui{Reject}.
+  \item Read the dialog, then click \ui{Confirm invoice} or \ui{Reject invoice}.
+  \item Confirm the transaction in MetaMask.
+\end{enumerate}
+
+After a confirmation, the status is \status{confirmed}, and the supplier can sell the invoice before the due date. After a rejection, the status is \status{rejected}, and nobody can finance the invoice. The app records no reason, so tell the supplier the reason directly.
+
+\paragraph{Confirm after the due date.} You can still confirm a \status{pending} invoice after its due date. The confirmation records the debt, but nobody can list or fund the invoice. When the due date has passed by blockchain time, the row shows the note \msg{Past due: confirming still records the debt, but the invoice can no longer be financed.}
+
+\paragraph{Confirm without a document.} An invoice that somebody registered outside the app has no stored document (Section~\ref{sec:outside}). Its row shows \ui{Confirm without a document}, no \ui{View document}, and the note \msg{No document is stored. Check this debt with the supplier first.}
+\begin{enumerate}
+  \item[] \warning{The app cannot show you what you confirm. Check the debt with the supplier by email or phone first.}
+  \item Click \ui{Confirm without a document}.
+  \item Read the dialog, then click \ui{Confirm invoice}.
+  \item Confirm the transaction in MetaMask.
+\end{enumerate}
+
+\subsection{Repay an invoice}
+
+You repay a \status{funded} or \status{defaulted} invoice. You pay the face value, with no fee, to the holder of the invoice token. The row names the receiver, for example \enquote{pay to Lion City Capital Pte Ltd}.
+\begin{enumerate}
+  \item Check that your tSGD balance covers the face value. If not, click \ui{Get tSGD}.
+  \item In the invoice row, click \ui{Repay}.
+  \item Read the review dialog. It gives the amount and the receiver. If an approval is needed, it also gives the wallet steps.
+  \item Click \ui{Repay invoice}.
+  \item Confirm in MetaMask once or twice (Section~\ref{sec:fund}).
+\end{enumerate}
+
+The status changes to \status{repaid}. Repayment works when the market is paused, after the due date, after a default, and while your company is suspended.
+
+\paragraph{After the due date.} When the due date has passed by blockchain time, a \status{funded} or \status{defaulted} invoice shows the badge \ui{overdue}, and a repayment counts as late. After the grace period, the financier can mark the invoice as \status{defaulted}. You can still repay it. The app adds no interest or penalty: you always pay the face value.

@@ -1,0 +1,57 @@
+\section{For financiers}
+\label{sec:financier}
+
+The \ui{Financier} page (Figure~\ref{fig:financier}) has the \ui{Marketplace} and your \ui{Portfolio}. Only a verified company with the financier role can see and fund listed invoices. Other companies see \msg{Only companies with the financier role can browse and fund listed invoices. \ldots}
+
+\shot{0.5\linewidth}{12-financier.png}{The \ui{Financier} page: the marketplace with one listed invoice, and the portfolio.}{fig:financier}
+
+\subsection{The marketplace}
+
+The marketplace lists the \status{listed} invoices, the earliest due date first. On a narrow screen, the \ui{Discount} column is hidden.
+
+\paragraph{The figures, with numbers.} In Figure~\ref{fig:financier}, invoice \#3 has a face value of 8,420.00~\tsgd{} and an ask price of 8,250.00~\tsgd. The discount is $170.00 / 8{,}420.00 = 2.02\%$. If the buyer pays, you gain 170.00~\tsgd, or $170.00 / 8{,}250.00 = 2.06\%$ of the price. About 60 days remain, so the yield (APR) is about $2.06\% \times 365 / 60 = 12.5\%$. The page shows 12.47\%, from the exact time left on the blockchain clock.
+
+The note \ui{your invoice} means that your company is the supplier or the buyer, so you cannot fund it. Section~\ref{sec:trouble} explains the other notes, such as \ui{past due} and \ui{market paused}.
+
+\subsection{Review and fund an invoice}
+\label{sec:fund}
+
+You pay the ask price in tSGD. If your balance is too low, the app shows \msg{Not enough tSGD in this wallet. Use \enquote{Get tSGD} first.}
+\begin{enumerate}
+  \item In the marketplace row, click \ui{Review}. The invoice page opens (Section~\ref{sec:invoice-page}).
+  \item Read the terms and click \ui{Open document}.
+  \item Click \ui{Verify document against the chain}. Make sure that the result is \ui{match}.
+  \item Go back to the \ui{Financier} page. In the row, click \ui{Fund}.
+  \item Read the review dialog (Figure~\ref{fig:fund}). It gives the price, the payout to the supplier, the fee and the debt of the buyer. If an approval is needed, it also gives the wallet steps.
+  \item Click \ui{Fund invoice}, or click \ui{Go back} to stop.
+  \item Confirm in MetaMask once or twice (see below).
+  \item Wait for the message \msg{\ldots Fund invoice: confirmed in block \ldots}
+\end{enumerate}
+
+The invoice moves to your portfolio as \status{funded}. You now hold the invoice token, and the buyer repays the face value to you. In Figure~\ref{fig:fund}, you pay 8,250.00~\tsgd. The fee is $0.5\% \times 8{,}250.00 = 41.25$, so the supplier receives 8,208.75~\tsgd. The buyer owes you 8,420.00~\tsgd{} by 6~Feb 2027, 11:59~pm SGT.
+
+\shot[trim=364 312 380 313, clip]{0.48\linewidth}{13-financier-fund-review.png}{The review dialog before funding. This wallet asks twice.}{fig:fund}
+
+\paragraph{One confirmation or two.} A payment (fund or repay) needs a tSGD approval first, unless your allowance already covers the amount. There are three cases:
+\begin{itemize}
+  \item No approval needed: the dialog names no wallet steps. MetaMask asks once, for the payment.
+  \item \enquote{Your wallet asks once}: your wallet can run several calls as one transaction, for example a MetaMask smart account. The message is \msg{Fund invoice: confirm once in your wallet. It approves the tSGD and pays in one transaction.}
+  \item \enquote{Your wallet asks twice}: the button shows \ui{Step 1 of 2: approve\ldots}, then \ui{Step 2 of 2: fund invoice\ldots}. The messages are \msg{Step 1 of 2: approve the tSGD amount in your wallet.} and \msg{Step 2 of 2: confirm \enquote{Fund invoice} in your wallet.} Confirm both.
+\end{itemize}
+If your wallet declines the single transaction, the app says \msg{Your wallet did not run the payment as one transaction, so it asks twice instead.} The app checks the payment before the approval, so a payment that would fail costs no approval gas. It runs one payment at a time. If the supplier relists at a higher price before you pay, the market refuses: \msg{The ask price changed. Refresh the page and try again.}
+
+\subsection{The portfolio}
+
+\ui{Total deployed} is the sum of the prices that you paid. \ui{Receivable} is the face value still owed to you, defaulted invoices included. \ui{Realised discount income} is the face value less the price of each repaid invoice: in Figure~\ref{fig:financier}, $12{,}800.00 - 12{,}544.00 = 256.00$~\tsgd. Each row notes \ui{due}, \ui{received} or \ui{overdue} under the face value, and \ui{late} after a late repayment. \ui{overdue} shows on a \status{funded} or \status{defaulted} invoice when its due date has passed by blockchain time, the same rule as on the \ui{Buyer} page.
+
+\subsection{Mark an invoice as defaulted}
+
+\ui{Mark default} shows on a \status{funded} invoice after the due date and the grace period, by blockchain time. The grace period is the one at listing. The page reads it through your wallet, so your wallet must be on Sepolia. For example, an invoice due on 6~Feb 2027 with a 1-day grace period is due at 23:59:59 SGT on 6~Feb. You can mark it after 23:59:59 SGT on 7~Feb.
+\begin{enumerate}
+  \item[] \warning{A default stays on-chain. You cannot undo it.}
+  \item In the portfolio row, click \ui{Mark default}.
+  \item Read the dialog, then click \ui{Mark default}.
+  \item Confirm the transaction in MetaMask.
+\end{enumerate}
+
+The status changes to \status{defaulted}. The app does not collect the debt for you. The buyer can still repay a defaulted invoice. You then receive the full face value, the status changes to \status{repaid}, and the row shows \ui{late}.
