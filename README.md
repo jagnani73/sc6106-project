@@ -20,11 +20,13 @@ The registry catches exact duplicates only. A supplier who changes the invoice n
 | --- | --- |
 | Smart contracts | Built. The Remix unit tests pass in the command-line runner. |
 | Flask API and indexer | Built. The pytest suite passes. |
-| Web pages | Built. The full flow was driven in Chrome with the debug-only test wallet on a local chain. MetaMask sign-in and account switching were tried on Sepolia. A full Sepolia walkthrough with MetaMask is still to do. |
+| Web pages | Built. The full flow was driven in Chrome with the debug-only test wallet on a local chain. One full invoice lifecycle ran on Sepolia with MetaMask on 2026-12-07. The one-confirmation payment and the one-account sign-in rule still wait for a check with MetaMask on Sepolia. |
 | Sepolia deployment | Done on 2026-12-06. The app indexes it. See the addresses below. |
 | Render deployment | Not done. `render.yaml` is ready. |
-| Report | In progress, in `report/` (LaTeX). |
-| Testing report, user manual, slides | Not started. |
+| Report | Drafted, in `report/` (LaTeX). The Render URL is still to add. |
+| Testing report | Done, in `docs/testing-report/` (LaTeX). |
+| User manual | Done, in `docs/user-manual/` (LaTeX). The app URL is still to add. |
+| Slides and demo | Deck done. The spoken script and the demo runbook are in `docs/presentation/`. |
 | Individual contribution reports | Each member writes their own. |
 
 ## How it works
@@ -232,4 +234,6 @@ See [docs/deployment.md](docs/deployment.md) for the Sepolia deployment (with `s
 
 - [Project brief](docs/SC6106%20Group%20Project.md): text copy of [SC6106 Group Project.docx](docs/SC6106%20Group%20Project.docx).
 - [Deployment guide](docs/deployment.md)
-- Sample invoices: [INV-2026-001.pdf](docs/demo/INV-2026-001.pdf), [INV-2026-002.pdf](docs/demo/INV-2026-002.pdf)
+- [Testing report](docs/testing-report/main.tex) and [user manual](docs/user-manual/main.tex) (LaTeX; build with any LaTeX distribution)
+- [Presentation script](docs/presentation/script.md) and [demo runbook](docs/presentation/demo-runbook.md)
+- Sample invoices: [INV-2026-001.pdf](docs/demo/INV-2026-001.pdf), [INV-2026-002.pdf](docs/demo/INV-2026-002.pdf), [INV-2026-003.pdf](docs/demo/INV-2026-003.pdf)
