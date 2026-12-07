@@ -72,6 +72,14 @@ contract InvoiceMarketTest is Fixture {
         }
     }
 
+    function supplierCannotFundOwnInvoice() public {
+        try supplier.fund(1, ASK) {
+            Assert.ok(false, "supplier funded its own invoice");
+        } catch (bytes memory data) {
+            Assert.equal(_sel(data), bytes32(InvoiceMarket.SelfDealing.selector), "wrong revert");
+        }
+    }
+
     function unverifiedFinancierCannotFund() public {
         try outsider.fund(1, ASK) {
             Assert.ok(false, "an unverified financier funded");
