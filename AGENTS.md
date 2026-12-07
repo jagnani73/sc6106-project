@@ -53,7 +53,8 @@ This repository needs tests: the brief grades smart contract testing. Write and 
 1. Start a local chain: `npx ganache@7.9.2 --chain.chainId 1337 --server.port 8546 --wallet.deterministic`.
 2. Run `pnpm run build:abi`, then `.venv/Scripts/python scripts/deploy_local.py --out <file>`. The script deploys from account #0 with a zero grace period and writes the deployment file (`chainId`, `startBlock`, `contracts`).
 3. Run the server with `FLASK_DEBUG=1`, `DEV_WALLET_RPC=http://127.0.0.1:8546`, `RPC_URL=http://127.0.0.1:8546`, `CHAIN_ID=1337`, `EXPLORER_URL=`, `DEPLOYMENT_FILE=<that file>`, `ADMIN_WALLETS=<account #0>` and a separate `DATABASE_URL`.
-4. To act as another account, pick it in the switcher, click "Sign out", then sign in again.
+4. Optional: `.venv/Scripts/python scripts/seed_local.py` fills the app with demo companies and one invoice in each state (draft to repaid), as in `docs/screenshots/`. It is also the fallback for a live demo without Sepolia.
+5. To act as another account, pick it in the switcher, click "Sign out", then sign in again.
 
 Ganache mines a block only when it receives a transaction. A transaction sent outside the app appears after two more blocks (`SYNC_CONFIRMATIONS`). To test a default, move chain time with `evm_increaseTime` and `evm_mine`.
 
@@ -104,6 +105,7 @@ Ganache has no `personal_sign`; the test wallet maps it to `eth_sign`, which sig
 - A free Render Postgres database expires 30 days after creation.
 - On Windows, an inline `python -c` or heredoc that writes non-ASCII bytes can fail mid-write and leave the target file empty. Use the editor tools for file edits.
 - In LaTeX files, never edit with `sed` replacements that contain backslashes: GNU sed reads a backslash followed by some letters (for example `a` or `u`) as an escape. Use the editor tools.
+- Ganache 7.9.2 fails with "invalid opcode" on contract functions that return a string, such as `getCompany` and `name()`. The likely cause is that solc 0.8.28 targets a newer EVM than Ganache supports. No page calls them; scripts use `walletOfUen` instead. Sepolia is not affected.
 - `pytest.ini` already passes `-q`. Another `-q` hides the summary line; check the exit code.
 
 ## Documentation to keep in step
