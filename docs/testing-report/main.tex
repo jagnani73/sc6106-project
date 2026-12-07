@@ -1,0 +1,90 @@
+\documentclass[11pt,a4paper]{article}
+
+% Preamble copied from report/main.tex, so that both documents look the same.
+
+% ---------------------------------------------------------------- layout and fonts
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+% Commands contain "--": without this, the typewriter font prints it as an en dash.
+\DisableLigatures{encoding = *, family = tt*}
+\usepackage{parskip}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{1.2em}{0.5em}
+\titlespacing*{\subsection}{0pt}{0.9em}{0.3em}
+
+% ---------------------------------------------------------------- content
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}  % ragged-right text column
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=*}
+\usepackage{xcolor}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf}
+% This document is mostly tables: let a float share a page with text instead of taking a page of its own.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, breaklines=true, frame=single, columns=fullflexible}
+
+% ---------------------------------------------------------------- diagrams
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, shapes.multipart, fit, calc, backgrounds}
+
+% ---------------------------------------------------------------- references (IEEE, numeric, superscript)
+\usepackage{csquotes}
+\usepackage[backend=biber, bibstyle=ieee, citestyle=numeric-comp, sorting=none, autocite=superscript]{biblatex}
+\addbibresource{refs.bib}
+\setcounter{biburllcpenalty}{7000}
+\setcounter{biburlucpenalty}{8000}
+\setcounter{biburlnumpenalty}{9000}
+
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+
+% ---------------------------------------------------------------- project macros
+\newcommand{\tsgd}{tSGD}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fcode}[1]{{\fontsize{6}{7}\selectfont\ttfamily #1}}  % code inside small diagram boxes
+% A test or file name in typewriter type that can break after an underscore. Takes underscores as typed.
+\DeclareUrlCommand\tname{\urlstyle{tt}}
+% Measured test counts (7 December 2026); update after each test run.
+\newcommand{\nContractTests}{47}
+\newcommand{\nPyTests}{113}
+\newcommand{\nApiTests}{106}
+\newcommand{\nScriptTests}{7}
+% Open items. Remove every \todo before submission.
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+
+\title{InvoiceChain: Testing Report}
+\date{December 2026}
+
+\begin{document}
+
+\input{sections/titlepage}
+
+\setcounter{tocdepth}{1}
+\tableofcontents
+\vspace{1.5em}
+
+\input{sections/scope}
+\input{sections/environment}
+\input{sections/automated}
+\input{sections/scenarios}
+\input{sections/defects}
+\input{sections/sepolia}
+\input{sections/limitations}
+\input{sections/running}
+
+\printbibliography[heading=bibintoc, title={References}]
+
+\end{document}

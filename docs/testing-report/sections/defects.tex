@@ -1,0 +1,77 @@
+\section{Defects Found and Fixed}\label{sec:defects}
+
+Four test and review rounds ran on 6 and 7 December 2026. Table~\ref{tab:rounds} summarises them. The team fixed every finding and tested it again, unless the table states otherwise.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Test and review rounds}
+  \label{tab:rounds}
+  \begin{tabularx}{\linewidth}{@{}L{3.1cm}>{\raggedright\arraybackslash}X L{5.1cm}L{1.9cm}@{}}
+    \toprule
+    \textbf{Round} & \textbf{What ran} & \textbf{Findings} & \textbf{Outcome} \\
+    \midrule
+    1. Documentation audit & README, \code{AGENTS.md}, deployment guide, \code{.env.example} & 31: 7 wrong, 7 stale, 17 missing items & All fixed \\
+    \midrule
+    2. Code reviews and browser QA & Backend review: API, indexer, scripts & 4 confirmed bugs, 5 lower-confidence, 4 small & All fixed \\
+    & Frontend review: page scripts & 12 confirmed bugs & All fixed \\
+    & Browser QA on the local chain: 5 companies, every role, pause, suspension, transactions sent outside the app, chain time moved forward, input limits, widths of 375~px, 768~px and desktop & 14: 2 broken, 7 confusing, 5 cosmetic & All fixed \\
+    \midrule
+    3. Re-review and re-test & Browser re-test of the 23 earlier defects & 22 confirmed fixed, 1 by design; 9 new smaller issues & New issues fixed \\
+    & Independent code review & 3 confirmed bugs & All fixed \\
+    \midrule
+    4. System test on Sepolia & MetaMask walkthrough of one lifecycle & 5 findings & All fixed \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+A browser run checked each fix of rounds 3 and 4. The defect that round 3 did not count as fixed was a missing ``Mark default'' button on the invoice page. That is by design: actions live on the role pages, and the financier page has the button.
+
+\subsection{Selected defects by severity}
+
+Table~\ref{tab:defects} lists selected defects. The severity classes are this report's own. \textbf{High}: the defect could move money wrongly, expose restricted data or lose indexed data. \textbf{Medium}: an error, a crash or wrong information, with no loss. \textbf{Low}: confusing or cosmetic. The pages have no automated tests, so a browser run checked each page fix.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Selected defects, by severity, and the check that each fix passed}
+  \label{tab:defects}
+  \begin{tabularx}{\linewidth}{@{}L{1.35cm}L{0.6cm}L{7.4cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Severity} & \textbf{Rd.} & \textbf{Defect} & \textbf{Check after the fix} \\
+    \midrule
+    High & 2 & A Fund click could pay for the wrong invoice while the list reloaded. & Browser \\
+    High & 2 & A pending applicant could pose as a verified financier and read listed invoices. & \tname{test_financier_event_before_registration_waits_for_it} \\
+    High & 2 & On PostgreSQL, the indexer silently dropped events with long names or very large amounts. & \tname{test_uncapped_chain_values_fit_the_columns} \\
+    High & 2 & ``INV 2026 003'' and ``INV2026003'' gave different keys and bypassed the duplicate check. The fix hashes a canonical number that keeps only A--Z and 0--9. & \tname{test_separators_do_not_bypass_the_duplicate_check} (5); browser \\
+    \midrule
+    Medium & 2 & \code{/api/tx} returned an HTML 500 page when the node failed. Oversized ids gave a 500 instead of a 404. & \tname{test_node_failure_on_tx_report_is_a_json_502}, \tname{test_out_of_range_ids_are_client_errors} \\
+    Medium & 2 & A mined transaction was reported as failed. The suspended supplier page crashed. Verify document could show a false mismatch. The approval was sent before the funding checks. Mark default used the browser clock, and dates used the browser time zone. & Browser \\
+    Medium & 3 & In the deploy script, a lagging node could underprice the \code{setMarket} gas, and the recovery advice would have redeployed every contract. & \tname{test_a_reverted_step_stops_the_run_and_only_that_step_is_signed_again} \\
+    Medium & 3 & A list reload re-enabled a busy row, and two payments could share one allowance. A suspended supplier could not delete drafts in the page. & Browser \\
+    Medium & 4 & A pending application could still be edited. & \tname{test_pending_application_is_locked_until_the_verifier_decides} \\
+    Medium & 4 & An error appeared between the approval and the funding. MetaMask could connect several accounts at once. & Browser; MetaMask check of the account rule pending \\
+    \midrule
+    Low & 2 & Sign-in broke on a network switch. Pages waited on wallet pop-ups. Any account change reloaded the page. Unverified buyers appeared in the buyer list. View document could open a 404. & Browser \\
+    Low & 3--4 & Irreversible actions did not ask for confirmation. Tables were too wide at tablet width. The two-step payment was unclear. Toasts belonged on the left. & Browser \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The backend review also listed lower-confidence and small issues. Examples are no resume after a partial deployment, no bytecode check in \code{--record}, no rate limit and a scan cursor that never moved back. Their fixes brought the \nScriptTests{} deployment-script tests and tests such as \tname{test_tx_reports_are_rate_limited_per_wallet_and_ip}. Two fixes are configuration changes: \code{render.yaml} now starts two gunicorn workers, and \code{requirements.txt} pins every direct dependency.
+
+\subsection{Root cause of the round 4 funding error}
+
+The server log and the chain showed the cause of the error between the approval and the funding. The page simulated the funding through MetaMask's RPC 18 seconds after the approval was mined. That RPC answered from a node that had not seen the approval's block yet, so the simulation found no allowance. The fix sits in the shared send function, so it covers every single transaction, not only funding. For 45 seconds after the page's last mined transaction, a failing simulation runs again at that transaction's block. A revert at that block is a real failure and shows at once. Otherwise, the page retries the simulation for up to 15 seconds.
+
+\subsection{One-confirmation payments}
+
+After round 4, the pages gained a one-confirmation payment path for payments that need a tSGD approval first. If the wallet can run calls atomically (EIP-5792\autocite{eip5792}), the page sends the approval and the payment in one \code{wallet\_sendCalls} request. Otherwise, it sends two transactions, labelled ``Step 1 of 2'' and ``Step 2 of 2''. Five browser tests on the local chain passed:
+\begin{enumerate}
+  \item Fund with batching on: one confirmation for the approval and the funding.
+  \item Repay with batching on: one confirmation for the approval and the repayment.
+  \item The wallet refuses the batch with code 5750 (``Atomic-ready wallet rejected upgrade''): the page falls back to two steps.
+  \item The user rejects the batch (code 4001): the page does not fall back, and it reports the rejection.
+  \item Batching off: the page sends two labelled steps.
+\end{enumerate}
+The test wallet runs a batch as separate transactions, one after another. These tests therefore do not show that the batch is atomic.

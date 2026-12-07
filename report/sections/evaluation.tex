@@ -27,7 +27,7 @@ Table~\ref{tab:scenarios} evaluates the design against fraud and failure scenari
     S4 & Same invoice number with other letter case, spaces or separators & Rejected (canonical form) & API normalisation and separator tests \\
     S5 & New number and new document for the same goods & Accepted by registry; cannot be listed unless the buyer confirms & \code{unconfirmedInvoiceCannotBeListed}, \code{rejectionFreesTheKey} \\
     S6 & A rival registers a supplier's document first & No effect on the supplier & \code{documentKeysArePerSupplier} \\
-    S7 & Supplier or buyer funds its own invoice & Rejected & \code{buyerCannotFundOwnDebt} \\
+    S7 & Supplier or buyer funds its own invoice & Rejected & \code{buyerCannotFundOwnDebt}, \code{supplierCannotFundOwnInvoice} \\
     S8 & A non-financier or unverified company funds & Rejected & \code{nonFinancierCannotFund}, \code{unverifiedFinancierCannotFund} \\
     S9 & Ask price raised after the financier signed & Rejected & \code{respectsMaxPrice} \\
     S10 & Admin changes the fee after listing & Old terms apply & \code{termsAreFixedAtListing} \\

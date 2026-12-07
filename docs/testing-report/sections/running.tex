@@ -1,0 +1,40 @@
+\section{How to Run the Tests}\label{sec:running}
+
+Run the commands in Table~\ref{tab:commands} from the repository root. They use Windows paths (\code{.venv/Scripts/}); on macOS or Linux, use \code{.venv/bin/}.
+
+\textbf{Warning:} the pytest suite drops every table at the start and at the end of the run. Never point \code{TEST\_DATABASE\_URL} at a database that holds data.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Test commands}
+  \label{tab:commands}
+  \begin{tabularx}{\linewidth}{@{}L{4.6cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Task} & \textbf{Command or action} \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textbf{Contract unit tests}} \\
+    Install the contract tooling & \code{pnpm install} \\
+    Run the tests & \code{pnpm run test:contracts}; read the ``Tests Summary'' lines \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textbf{API, indexer and deployment-script tests}} \\
+    Create the environment & \code{uv venv --python 3.13 .venv} \\
+    Install the packages & \code{uv pip install --python .venv -r requirements-dev.txt} \\
+    Run the tests & \code{.venv/Scripts/python -m pytest} (no extra \code{-q}) \\
+    Test on PostgreSQL & Set \code{TEST\_DATABASE\_URL} to an empty PostgreSQL database, then run pytest \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textbf{Other CI checks}} \\
+    Check the ABIs & \code{pnpm run build:abi}, then \code{git diff --exit-code -- app/static/abi} \\
+    Check the migrations & Set \code{DATABASE\_URL} to an empty SQLite file, then \code{.venv/Scripts/flask --app wsgi db upgrade} \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textbf{Browser tests on a local chain}} \\
+    Start the chain & \code{npx ganache@7.9.2 --chain.chainId 1337 --server.port 8546 --wallet.deterministic} \\
+    Deploy the contracts & \code{pnpm run build:abi}, then \code{.venv/Scripts/python scripts/deploy\_local.py --out <file>} \\
+    Configure the server & \code{FLASK\_DEBUG=1}, \code{DEV\_WALLET\_RPC} and \code{RPC\_URL} set to \code{http://127.0.0.1:8546}, \code{CHAIN\_ID=1337}, an empty \code{EXPLORER\_URL}, \code{DEPLOYMENT\_FILE=<file>}, \code{ADMIN\_WALLETS=<account \#0>} and a separate \code{DATABASE\_URL} \\
+    Start the server & \code{.venv/Scripts/flask --app wsgi run} \\
+    Act as another account & Pick it in the switcher, click ``Sign out'', then sign in again \\
+    Reach a due date & Call \code{evm\_increaseTime}, then \code{evm\_mine} \\
+    Test one-confirmation payments & Set \code{localStorage[\textquotesingle devWallet.batch\textquotesingle]} to \code{\textquotesingle 1\textquotesingle} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

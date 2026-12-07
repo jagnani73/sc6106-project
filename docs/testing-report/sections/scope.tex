@@ -1,0 +1,33 @@
+\section{Scope and Strategy}\label{sec:scope}
+
+This report gives the test evidence for InvoiceChain, the invoice-financing application that the technical report describes. It states what the team tested at each level, the results, the defects found and the parts that remain untested.
+
+The chain is the source of truth, so testing starts at the smart contracts. Each higher level adds a part that the level below cannot reach: the event index, the pages, the wallet and the public network. The lower levels are automated, finish in seconds and run at every push. The higher levels are manual and ran in each review round. Table~\ref{tab:levels} lists the levels.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Test levels}
+  \label{tab:levels}
+  \begin{tabularx}{\linewidth}{@{}L{0.3cm}L{3.2cm}L{3.6cm}>{\raggedright\arraybackslash}X L{2.9cm}@{}}
+    \toprule
+    & \textbf{Level} & \textbf{Object under test} & \textbf{Method} & \textbf{When it runs} \\
+    \midrule
+    1 & Contract unit tests & \code{TestSGD}, \code{InvoiceRegistry}, \code{InvoiceMarket} & Remix \code{\_test.sol} files, \code{remix-tests} runner & Every push; on demand \\
+    2 & API and indexer tests & Flask API, event indexer, log scan & pytest, FakeChain, temporary SQLite file & Every push; on demand \\
+    3 & Deployment-script tests & \code{scripts/deploy.py} & pytest, fake node & Every push; on demand \\
+    4 & Continuous integration & Levels 1 to 3, ABIs, migrations & GitHub Actions (Section~\ref{sec:ci}) & Every push to \code{main} and every pull request \\
+    5 & Scenario-based tests & Fraud and failure scenarios & Tests of levels 1 to 3, 6 and 7 (Section~\ref{sec:scenarios}) & With those levels \\
+    6 & Browser end-to-end tests & Every page and every role & Chrome, local ganache chain, debug test wallet & Each review round \\
+    7 & System test & The full system & Chrome, MetaMask, Sepolia (Section~\ref{sec:sepolia}) & Once, 6--7 December 2026 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{description}[style=unboxed, leftmargin=0pt]
+  \item[Contract unit tests.] The same \code{\_test.sol} files run in the Remix ``Solidity Unit Testing'' plugin and in the \code{remix-tests} runner. Remix sends every call from the test contract, so helper \code{Actor} contracts give each role its own address. A test that expects a revert compares the custom-error selector, so a revert for the wrong reason fails. The market file moves one invoice through the full lifecycle in source order.
+  \item[API and indexer tests.] pytest drives the Flask app through its test client. A FakeChain replaces the RPC node: it returns prepared receipts and decoded events, and it can simulate a node failure. The server code above it runs unchanged. Wallet signatures are real (\code{eth\_account}), so sign-in runs end to end. \code{TEST\_DATABASE\_URL} points the suite at PostgreSQL instead of SQLite.
+  \item[Deployment-script tests.] These tests cover the parts of \code{scripts/deploy.py} that need no network. They check the resume of a partial deployment, the nonce order and the creation-code check. No test signs or sends a real transaction.
+  \item[Browser end-to-end tests.] A debug-only test wallet (\code{dev-wallet.js}) replaces MetaMask. It forwards JSON-RPC calls to the unlocked ganache accounts and adds an account switcher, so one tester can act in every role. It loads only in debug mode on a local chain id (1337 or 31337). The tester moved chain time with \code{evm\_increaseTime} and \code{evm\_mine}.
+  \item[System test on Sepolia.] The team ran one full invoice lifecycle with MetaMask against the deployed contracts. Only this level uses the real wallet and the public network.
+\end{description}

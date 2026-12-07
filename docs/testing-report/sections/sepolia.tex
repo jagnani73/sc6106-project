@@ -1,0 +1,94 @@
+\section{System Test on Sepolia}\label{sec:sepolia}
+
+\subsection{Set-up}
+
+The contracts were deployed to Sepolia on 6 December 2026. Table~\ref{tab:deployment} gives the addresses from \code{deployments/sepolia.json} and the gas of each deployment transaction. The market charges a fee of 50 basis points (0.5\%) and has a grace period of 86,400 seconds (one day). The app indexes events from block 12,282,083.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Sepolia deployment}
+  \label{tab:deployment}
+  \begin{tabular}{@{}llr@{}}
+    \toprule
+    \textbf{Contract or step} & \textbf{Address} & \textbf{Gas used} \\
+    \midrule
+    \code{TestSGD} & \code{0xdABEC049c5323cBAC5892810d9b2d3eEf022fCB1} & 3,747,000 \\
+    \code{InvoiceRegistry} & \code{0x29Af793FC8d7ceCf254c6FA15172666e27184168} & 17,926,569 \\
+    \code{InvoiceMarket} & \code{0x1b6EfBd1456a8b8F1e60B3A05C05D03437B0A0F1} & 12,609,414 \\
+    \code{setMarket} & -- & 129,726 \\
+    \midrule
+    \textbf{Total} & & \textbf{34,412,709} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The walkthrough used four MetaMask accounts in Chrome: the verifier, the supplier, the buyer and the financier. The verifier account is also the deployer and the treasury. MetaMask had upgraded all four accounts to EIP-7702 smart accounts. The Flask server ran on the laptop against the public Sepolia RPC node, with the SQLite file \code{instance/sc6106.db}.
+
+\subsection{Procedure and results}
+
+The walkthrough on 6--7 December 2026 completed one full lifecycle of invoice INV-2026-001. The face value was 10,000 tSGD and the ask was 9,800 tSGD. It took 12 transactions: 3 company registrations, 2 faucet claims, then create, confirm, list, approve, fund, approve and repay. The transactions were mined in blocks 12,283,472 to 12,283,510, between 00:58 and 01:08 on 7 December, Singapore time. Every receipt has status 1 (success). Table~\ref{tab:walkthrough} gives the gas of each receipt.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Walkthrough transactions on Sepolia, read from the receipts}
+  \label{tab:walkthrough}
+  \begin{tabular}{@{}rlllr@{}}
+    \toprule
+    \textbf{No.} & \textbf{Transaction} & \textbf{Signed by} & \textbf{Path} & \textbf{Gas used} \\
+    \midrule
+    1 & \code{registerCompany} (financier) & Verifier & Smart account & 687,105 \\
+    2 & \code{registerCompany} (buyer) & Verifier & Direct & 464,580 \\
+    3 & \code{registerCompany} (supplier) & Verifier & Direct & 464,592 \\
+    4 & \code{faucet} & Buyer & Smart account & 605,647 \\
+    5 & \code{faucet} & Financier & Smart account & 507,739 \\
+    6 & \code{createInvoice} & Supplier & Smart account & 1,405,449$^{a}$ \\
+    7 & \code{confirmInvoice} & Buyer & Direct & 32,304 \\
+    8 & \code{listInvoice} & Supplier & Smart account & 463,845 \\
+    9 & \code{approve} & Financier & Direct & 128,310 \\
+    10 & \code{fundInvoice} & Financier & Direct & 565,512 \\
+    11 & \code{approve} & Buyer & Direct & 128,310 \\
+    12 & \code{repayInvoice} & Buyer & Smart account & 410,835 \\
+    \midrule
+    & \textbf{Total} & & & \textbf{5,864,228} \\
+    \bottomrule
+    \multicolumn{5}{@{}p{0.75\linewidth}@{}}{\scriptsize ``Smart account'': MetaMask sent the call through its smart-account contract, so the receipt includes wallet overhead. $^{a}$ A gas estimate of a direct call gave 1,159,048.}
+  \end{tabular}
+\end{table}
+
+The chain and the app's database confirm the expected effects:
+\begin{itemize}
+  \item The funding transaction paid 9,751 tSGD to the supplier and 49 tSGD (0.5\% of 9,800) to the treasury. It also moved invoice token 1 to the financier. All three transfers are in one transaction.
+  \item The repayment moved 10,000 tSGD from the buyer to the financier. The financier therefore received 200 tSGD more than it paid.
+  \item The database held all 21 registry and market events of the deployment, with no failed event. It showed invoice 1 as repaid with a fee of 49 tSGD, and three verified companies, one of them a financier.
+\end{itemize}
+
+\subsection{Gas on Sepolia and on the local chain}
+
+Table~\ref{tab:gas-compare} compares the lifecycle gas with the same calls on the local ganache chain. The local chain uses the gas schedule from before EIP-8037. Sepolia applies EIP-8037, which charges 1,530 gas for each byte of new state\autocite{eip8037}.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Lifecycle and deployment gas: local chain against Sepolia}
+  \label{tab:gas-compare}
+  \begin{tabular}{@{}lrrrl@{}}
+    \toprule
+    \textbf{Transaction} & \textbf{Local chain} & \textbf{Sepolia} & \textbf{Ratio} & \textbf{Sepolia value} \\
+    \midrule
+    \code{createInvoice} & 267,664 & 1,159,048 & 4.33 & Estimate of a direct call \\
+    \code{confirmInvoice} & 31,104 & 32,304 & 1.04 & Receipt, direct \\
+    \code{listInvoice} & 106,809 & 463,845 & 4.34 & Receipt, smart account \\
+    \code{approve} (financier) & 46,390 & 128,310 & 2.77 & Receipt, direct \\
+    \code{fundInvoice} & 188,964 & 565,512 & 2.99 & Receipt, direct \\
+    \code{approve} (buyer) & 46,390 & 128,310 & 2.77 & Receipt, direct \\
+    \code{repayInvoice} & 72,863 & 410,835 & 5.64 & Receipt, smart account \\
+    \midrule
+    \textbf{Lifecycle total} & \textbf{760,184} & \textbf{2,888,164} & \textbf{3.80} & \\
+    \textbf{Deployment} & \textbf{5,024,783} & \textbf{34,412,709} & \textbf{6.85} & Receipts \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The calls that create new storage grew most. \code{confirmInvoice} only changes the status of an existing invoice, so its gas rose by 4\%. The ratios for \code{listInvoice} and \code{repayInvoice} include the smart-account overhead, so they overstate the effect of EIP-8037 on those calls.

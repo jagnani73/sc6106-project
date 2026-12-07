@@ -1,0 +1,91 @@
+\section{Automated Test Results}\label{sec:automated}
+
+\subsection{Summary}
+
+Both suites ran on 7 December 2026 on commit \code{352d920}, with a clean working tree. Table~\ref{tab:results} gives the results. Both commands ended with exit code 0.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Automated test results, 7 December 2026}
+  \label{tab:results}
+  \begin{tabularx}{\linewidth}{@{}L{3.7cm}>{\raggedright\arraybackslash}X rrrr@{}}
+    \toprule
+    \textbf{Suite} & \textbf{Command} & \textbf{Tests} & \textbf{Passed} & \textbf{Failed} & \textbf{Time} \\
+    \midrule
+    Contract unit tests & \code{pnpm run test:contracts} & \nContractTests & \nContractTests & 0 & 3.584~s$^{a}$ \\
+    pytest suite: API, indexer and deployment script & \code{.venv/Scripts/python -m pytest -p no:cacheprovider} & \nPyTests & \nPyTests & 0 & 6.70~s \\
+    \bottomrule
+    \multicolumn{6}{@{}p{0.95\linewidth}@{}}{\scriptsize $^{a}$ Test time that the runner reports. It excludes compilation.}
+  \end{tabularx}
+\end{table}
+
+The contract runner printed ``Passed: 47'' and ``Failed: 0''. It also printed \code{dumpStorage} stack traces, which come from the Remix simulator and do not mark a failed test. pytest collected \nPyTests{} tests (\code{--collect-only}): \nApiTests{} API tests in four files and \nScriptTests{} deployment-script tests. Five of the 91 test functions are parametrised, which gives the \nPyTests{} tests.
+
+\subsection{Contract unit tests}
+
+Table~\ref{tab:contract-tests} groups the \nContractTests{} contract tests by contract and by the behaviour that they check.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Contract unit tests by contract and group}
+  \label{tab:contract-tests}
+  \begin{tabularx}{\linewidth}{@{}L{2.2cm}r L{5.4cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Group} & \textbf{n} & \textbf{What the group checks} & \textbf{Tests} \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{\code{InvoiceRegistry\_test.sol}} (19 tests)} \\
+    Companies & 3 & Only the verifier registers; one UEN per wallet & \tname{registersVerifiedCompanies}, \tname{rejectsSecondWalletForSameUen}, \tname{onlyVerifierCanRegister} \\
+    Invoice creation & 4 & Only active companies create; invalid input reverts & \tname{unverifiedCompanyCannotCreateInvoice}, \tname{rejectsInvalidInvoiceInput}, \tname{createsPendingInvoice}, \tname{suspendedCompanyCannotCreate} \\
+    Duplicate keys & 3 & Same number or same document reverts, per supplier & \tname{blocksDuplicateInvoiceNumber}, \tname{blocksDuplicateDocument}, \tname{documentKeysArePerSupplier} \\
+    Buyer and supplier actions & 4 & Only the buyer decides, once; rejection and cancellation free the keys & \tname{onlyBuyerCanConfirm}, \tname{cannotConfirmTwice}, \tname{rejectionFreesTheKey}, \tname{cancellationFreesTheKey} \\
+    Token and role guards & 5 & Only the market moves tokens or sets status; roles hold & \tname{blocksDirectTransfers}, \tname{marketHooksOnlyAcceptTheMarket}, \tname{marketCanBeSetOnlyOnce}, \tname{adminCannotCallMarketHooks}, \tname{financierFlagFollowsRegistrationAndVerifier} \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{\code{InvoiceMarket\_test.sol}} (25 tests)} \\
+    Listing & 4 & Only the supplier lists a confirmed invoice below face value & \tname{onlySupplierCanList}, \tname{askMustBeBelowFaceValue}, \tname{unconfirmedInvoiceCannotBeListed}, \tname{listsConfirmedInvoice} \\
+    Funding guards & 7 & Wrong funder, price, pause or allowance reverts & \tname{buyerCannotFundOwnDebt}, \tname{supplierCannotFundOwnInvoice},\tname{unverifiedFinancierCannotFund}, \tname{nonFinancierCannotFund}, \tname{respectsMaxPrice}, \tname{pauseBlocksFunding}, \tname{fundingNeedsAllowance} \\
+    Funding & 2 & Exact payments and token move; no second funding & \tname{fundsInvoiceAndPaysSupplier}, \tname{cannotFundTwice} \\
+    Default & 2 & No early default; only the holder defaults & \tname{cannotDefaultBeforeDueDate}, \tname{onlyHolderCanDefault} \\
+    Repayment & 4 & Only the buyer repays, once, also while paused; a settled key stays used & \tname{onlyBuyerCanRepay}, \tname{repaymentWorksWhilePaused}, \tname{cannotRepayTwice}, \tname{settledInvoiceCannotBeReregistered} \\
+    Delisting and terms & 2 & Only the supplier delists; listed terms stay fixed & \tname{supplierCanDelist}, \tname{termsAreFixedAtListing} \\
+    Suspension & 3 & Suspension blocks listing and funding, not repayment & \tname{suspendedBuyerBlocksListingAndFunding}, \tname{suspendedSupplierBlocksFunding}, \tname{suspendedBuyerCanStillRepay} \\
+    Administration & 1 & Fee cap; only the admin sets the fee & \tname{feeIsCappedAndAdminOnly} \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{\code{TestSGD\_test.sol}} (3 tests)} \\
+    Test token & 3 & Metadata; faucet amount and cooldown & \tname{hasTokenMetadata}, \tname{faucetMintsFixedAmount}, \tname{faucetEnforcesCooldown} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{API, indexer and deployment-script tests}
+
+Table~\ref{tab:api-tests} gives the pytest files, their test counts and what they cover. A number in brackets is the count of parametrised cases.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{pytest files}
+  \label{tab:api-tests}
+  \begin{tabularx}{\linewidth}{@{}p{3.1cm}r>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{File} & \textbf{Tests} & \textbf{What the file covers} \\
+    \midrule
+    \tname{tests/test_auth.py} & 9 & Sign-in with real signatures; single-use nonce; message bound to address, chain and domain; bad signatures; admin flag; sign-out; cross-site writes blocked \\
+    \tname{tests/test_companies.py} & 15 & Applications and their checks; UEN squatting; on-chain name wins; registration events apply once; suspension events; pending application locked; early status and financier events have no effect \\
+    \tname{tests/test_invoices.py} & 58 & Drafts; canonical invoice numbers (5) and look-alike letters; input checks (9); duplicates; full lifecycle through events; draft linking (3); out-of-order events; exact amounts; access rules per role; draft deletion; out-of-range ids (8) \\
+    \tname{tests/test_chain_sync.py} & 24 & Transaction reports: malformed, pending and failed transactions, JSON 502 on node errors (2), rate limits; log scan: cursor, chunks, confirmation depth, rescan; no double apply; failed handlers recorded, retried and rotated; JSON errors \\
+    \midrule
+    \textbf{API tests} & \textbf{\nApiTests} & \\
+    \tname{tests/test_deploy.py} & \nScriptTests & Signed transactions saved before sending; resume signs only missing steps; a reverted step stops the run; nonces; progress file; creation-code check \\
+    \midrule
+    \textbf{Total} & \textbf{\nPyTests} & \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Continuous integration}\label{sec:ci}
+
+The workflow \code{.github/workflows/ci.yml} runs on every push to \code{main} and on every pull request. Its first job installs the locked packages, runs the contract tests, rebuilds the ABIs and fails if they differ from the committed files. Its second job installs \code{requirements-dev.txt}, runs pytest and applies every migration to an empty SQLite database.
+
+The five latest runs (\code{gh run list --limit 5}) started between 23:58 on 6 December and 01:52 on 7 December 2026, Singapore time. All five succeeded, in 37 to 47 seconds each. The latest run tested commit \code{352d920}, the same commit as the local runs. Its log shows ``Passed: 46'' and ``Failed: 0'' for the contracts, and both migrations applied. The CI step adds a second \code{-q} to the one in \code{pytest.ini}, which hides the pytest summary line. The step result therefore comes from the exit code only.

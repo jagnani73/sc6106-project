@@ -1,0 +1,37 @@
+\section{Scenario-Based Tests}\label{sec:scenarios}
+
+Table~\ref{tab:scenarios} maps each fraud and failure scenario to the tests that execute it. S1 to S16 keep the numbers of the technical report. S17 to S20 come from defects that the review rounds found (Section~\ref{sec:defects}). A letter gives the level of each test: \textbf{C} contract, \textbf{A} API, \textbf{D} deployment script, \textbf{B} browser on the local chain, \textbf{S} system test on Sepolia. Every scenario passed.
+
+\begin{table}[!htbp]
+  \centering
+  \footnotesize
+  \caption{Scenarios, expected results and the tests that execute them}
+  \label{tab:scenarios}
+  \begin{tabularx}{\linewidth}{@{}L{0.6cm}L{6.6cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{No.} & \textbf{Scenario $\rightarrow$ expected result} & \textbf{Tests} \\
+    \midrule
+    S1 & Honest lifecycle $\rightarrow$ every step succeeds; payments are exact & C: \tname{fundsInvoiceAndPaysSupplier}, \tname{repaymentWorksWhilePaused}. A: \tname{test_full_lifecycle_through_events}. B. S. \\
+    S2 & Same supplier, buyer and number again $\rightarrow$ \code{DuplicateInvoice}; API 409 & C: \tname{blocksDuplicateInvoiceNumber}. A: \tname{test_duplicate_invoice_number_is_blocked_and_counted}. \\
+    S3 & Same document, new number $\rightarrow$ \code{DuplicateDocument}; API 409 & C: \tname{blocksDuplicateDocument}. A: \tname{test_duplicate_document_is_blocked}. \\
+    S4 & Same number with other case, separators or look-alike letters $\rightarrow$ one key; look-alikes refused & A: \tname{test_separators_do_not_bypass_the_duplicate_check} (5), \tname{test_look_alike_letters_are_refused}. B. \\
+    S5 & New number and new document for the same goods $\rightarrow$ not listable until the buyer confirms & C: \tname{unconfirmedInvoiceCannotBeListed}, \tname{rejectionFreesTheKey}. \\
+    S6 & Another company registers the supplier's document first $\rightarrow$ no effect on the supplier & C: \tname{documentKeysArePerSupplier}. \\
+    S7 & The buyer or the supplier funds its own invoice $\rightarrow$ \code{SelfDealing} & C: \tname{buyerCannotFundOwnDebt}, \tname{supplierCannotFundOwnInvoice}. \\
+    S8 & A non-financier or unverified company funds or reads the market $\rightarrow$ revert; listed invoices hidden & C: \tname{nonFinancierCannotFund}, \tname{unverifiedFinancierCannotFund}. A: \tname{test_only_financiers_see_a_listed_invoice}. \\
+    S9 & The ask goes up after the financier signs $\rightarrow$ \code{PriceAboveMax} & C: \tname{respectsMaxPrice}. \\
+    S10 & Fee or grace period changes after listing $\rightarrow$ listed terms apply & C: \tname{termsAreFixedAtListing}. \\
+    S11 & Buyer or supplier suspended $\rightarrow$ no listing or funding; repayment allowed & C: \tname{suspendedBuyerBlocksListingAndFunding}, \tname{suspendedSupplierBlocksFunding}, \tname{suspendedBuyerCanStillRepay}. B. \\
+    S12 & Market paused $\rightarrow$ no funding; repayment allowed & C: \tname{pauseBlocksFunding}, \tname{repaymentWorksWhilePaused}. B. \\
+    S13 & Early default or default by a non-holder $\rightarrow$ revert. Default after the grace period, then repayment $\rightarrow$ both succeed & C: \tname{cannotDefaultBeforeDueDate}, \tname{onlyHolderCanDefault}. B: chain time moved forward. \\
+    S14 & A settled invoice registered again $\rightarrow$ \code{DuplicateInvoice} & C: \tname{settledInvoiceCannotBeReregistered}. \\
+    S15 & A token moved outside the market, or a status set by the admin $\rightarrow$ revert & C: \tname{blocksDirectTransfers}, \tname{adminCannotCallMarketHooks}, \tname{marketCanBeSetOnlyOnce}. \\
+    S16 & Events arrive late, twice or out of order $\rightarrow$ the database matches the chain & A: \tname{test_out_of_order_events_rebuild_in_chain_order}, \tname{test_receipt_and_sync_do_not_double_apply}. \\
+    \midrule
+    S17 & Status or financier event before the registration is indexed $\rightarrow$ no rights & A: \tname{test_status_event_before_registration_does_not_verify_an_applicant}, \tname{test_financier_event_before_registration_waits_for_it}. \\
+    S18 & The RPC node fails or lags $\rightarrow$ JSON 502 or 202 \code{pending}, never an HTML page & A: \tname{test_node_failure_on_tx_report_is_a_json_502} (2), \tname{test_receipt_whose_block_is_not_visible_yet_is_pending}. \\
+    S19 & Long names, very large amounts, oversized ids $\rightarrow$ stored exactly, or 404 & A: \tname{test_uncapped_chain_values_fit_the_columns}, \tname{test_out_of_range_ids_are_client_errors} (8). \\
+    S20 & A deployment stops halfway $\rightarrow$ a resume signs only the missing steps & D: \tname{test_resume_waits_for_recorded_steps_and_signs_only_the_rest}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
