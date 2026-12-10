@@ -40,7 +40,9 @@ class Config:
     MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 
     CHAIN_ID = int(os.environ.get("CHAIN_ID", "11155111"))
-    RPC_URL = os.environ.get("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com")
+    # One or more JSON-RPC nodes, comma-separated, in order of preference (see app/rpc.py). The free public
+    # node refuses log queries for pruned history at random, so a second node is the fallback.
+    RPC_URL = os.environ.get("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com,https://sepolia.gateway.tenderly.co")
     # Block explorer for transaction and address links. Set it empty (EXPLORER_URL=) on a local chain.
     EXPLORER_URL = os.environ.get("EXPLORER_URL", "https://sepolia.etherscan.io")
     DEPLOYMENT_FILE = os.environ.get("DEPLOYMENT_FILE", "deployments/sepolia.json")

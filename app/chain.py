@@ -12,6 +12,8 @@ from pathlib import Path
 from web3 import Web3
 from web3.exceptions import BlockNotFound, TransactionNotFound, Web3Exception
 
+from .rpc import FailoverProvider, rpc_urls
+
 ABI_DIR = Path(__file__).parent / "static" / "abi"
 # Errors that mean the node failed or refused, not that the app has a bug: web3's own errors (RPC error
 # responses, missing blocks) and network errors (requests' errors, timeouts and refused connections are
@@ -78,7 +80,8 @@ class ChainService:
             self.start_block = int(deployment["startBlock"])
             self.configured = all(self.addresses.get(name) for name in CONTRACT_LABELS)
 
-        self.w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 20}))
+        # RPC_URL may list several nodes; FailoverProvider moves past nodes that pruned history or lag.
+        self.w3 = Web3(FailoverProvider(rpc_urls(rpc_url), timeout=20))
         self.contracts = {}
         self._topics = {}
         self._block_times: dict[int, datetime] = {}

@@ -24,7 +24,7 @@ services:
       - key: CHAIN_ID
         value: "11155111"
       - key: RPC_URL
-        value: https://ethereum-sepolia-rpc.publicnode.com
+        value: https://ethereum-sepolia-rpc.publicnode.com,https://sepolia.gateway.tenderly.co
       - key: EXPLORER_URL
         value: https://sepolia.etherscan.io
       - key: DEPLOYMENT_FILE

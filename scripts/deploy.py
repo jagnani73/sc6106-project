@@ -241,7 +241,8 @@ def main() -> None:
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
-    rpc_url = os.environ.get("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com")
+    # RPC_URL may list fallback nodes for the app; the deployment signs and sends through the first one only.
+    rpc_url = os.environ.get("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com").split(",")[0].strip()
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 60}))
     chain_id = w3.eth.chain_id
     if chain_id != SEPOLIA:
