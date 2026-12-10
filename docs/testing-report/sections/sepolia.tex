@@ -64,6 +64,19 @@ The chain and the app's database confirm the expected effects:
   \item The database held all 21 registry and market events of the deployment, with no failed event. It showed invoice 1 as repaid with a fee of 49 tSGD, and three verified companies, one of them a financier.
 \end{itemize}
 
+\subsection{Second lifecycle on the public deployment}
+
+On 10 December 2026 a second lifecycle ran on the public deployment (\url{https://sc6106-invoicechain.onrender.com}), with the same four MetaMask accounts. It checked the changes made after the first walkthrough:
+\begin{itemize}
+  \item \textbf{One account per sign-in.} With two accounts selected in MetaMask's picker, the page disconnected both, warned, and opened the picker again. With one account, the sign-in completed.
+  \item \textbf{Duplicate number with separators.} After \code{INV-2026-002} was registered, the same invoice entered as \code{INV 2026 002} was refused before any wallet prompt. The duplicate counter showed 1.
+  \item \textbf{One-confirmation payments.} Funding and repayment each needed one MetaMask confirmation. On-chain, each ran as one transaction that holds both the tSGD approval and the payment (blocks 12,308,568 and 12,308,571), so the batch was atomic.
+  \item \textbf{Indexing.} The server showed two invoices, both repaid, 13,950 tSGD financed, 14,250 tSGD repaid and no failed event.
+\end{itemize}
+All calls again went through MetaMask's smart-account contract, which adds gas: confirming the invoice used 211,670 gas, against 32,304 when sent directly in the first walkthrough.
+
+The deployment also showed two problems outside the tests. First, the public RPC node refused log queries for older blocks (``pruned history unavailable''), so the log scan failed until the server gained a fallback node (Section~\ref{sec:limitations}). Second, MetaMask's security scan marks the site as malicious and warns at each connection and sign-in. The same app on a local host shows no warning, and the domain is not on MetaMask's public phishing list. The likely cause is the free hosting domain, which many phishing sites use.
+
 \subsection{Gas on Sepolia and on the local chain}
 
 Table~\ref{tab:gas-compare} compares the lifecycle gas with the same calls on the local ganache chain. The local chain uses the gas schedule from before EIP-8037. Sepolia applies EIP-8037, which charges 1,530 gas for each byte of new state\autocite{eip8037}.

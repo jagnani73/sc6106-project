@@ -49,6 +49,8 @@ The run found no server errors and no console errors. It did find defects in how
 
 After the fixes, a second run on a fresh chain repeated every reported case. It confirmed the fixes, including five spellings of one invoice number that the API now refuses as duplicates. It also found smaller issues, such as missing confirmations on irreversible actions and wide tables at tablet width. A final round fixed those, and each fix was checked in the browser.
 
+Two lifecycles then ran on Sepolia with MetaMask, the second one on the public deployment. In the second, funding and repayment each needed one wallet confirmation: the wallet sent the token approval and the payment as one atomic transaction\autocite{eip5792}. MetaMask's security scan marked the public deployment as malicious and warned at each connection, although the same app on a local host showed no warning. The likely cause is the shared free hosting domain, which many phishing sites use.
+
 \subsection{Gas and cost}
 
 Table~\ref{tab:gas} gives the gas used by each transaction of one invoice lifecycle, measured twice. The first column comes from a local test chain, which uses the gas schedule from before EIP-8037. The second comes from the walkthrough on Sepolia, which applies EIP-8037: new state costs 1,530 gas per byte, so a new storage slot costs 97,920 gas\autocite{eip8037}. The cost columns price both at the Ethereum mainnet gas price of 0.289 gwei and an ETH price of US\$1,425.80, both read on 6 December 2026\autocite{etherscanGas}.

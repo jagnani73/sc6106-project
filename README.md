@@ -20,7 +20,7 @@ The registry catches exact duplicates only. A supplier who changes the invoice n
 | --- | --- |
 | Smart contracts | Built. The Remix unit tests pass in the command-line runner. |
 | Flask API and indexer | Built. The pytest suite passes. |
-| Web pages | Built. The full flow was driven in Chrome with the debug-only test wallet on a local chain. One full invoice lifecycle ran on Sepolia with MetaMask on 2026-12-07. The one-confirmation payment and the one-account sign-in rule still wait for a check with MetaMask on Sepolia. |
+| Web pages | Built. The full flow was driven in Chrome with the debug-only test wallet on a local chain. Two full invoice lifecycles ran on Sepolia with MetaMask: on 2026-12-07 locally, and on 2026-12-10 on Render, where the one-confirmation payments and the one-account sign-in rule also passed. |
 | Sepolia deployment | Done on 2026-12-06. The app indexes it. See the addresses below. |
 | Render deployment | Live at https://sc6106-invoicechain.onrender.com since 2026-12-10, from the Blueprint in `render.yaml`. |
 | Report | Drafted, in `report/` (LaTeX). The Render URL is still to add. |
@@ -229,6 +229,7 @@ See [docs/deployment.md](docs/deployment.md) for the Sepolia deployment (with `s
 - A company name that is not valid UTF-8 stops the log scan at that block, because web3.py cannot decode the event. Only the verifier can register a name.
 - The contract tests cannot move time forward, so they do not cover a successful `markDefault` or a repayment after default. The UI test on a local chain with a zero grace period covers both.
 - A free Render Postgres database expires 30 days after creation.
+- MetaMask's security scan marks https://sc6106-invoicechain.onrender.com as malicious and warns at each connection and sign-in (observed on 2026-12-10). The same app on a local host shows no warning, and the domain is not on MetaMask's public phishing list. The likely cause is the shared `onrender.com` hosting domain, which many phishing sites use. To continue, acknowledge the warning in MetaMask.
 
 ## Documents
 

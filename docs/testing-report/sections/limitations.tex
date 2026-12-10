@@ -4,11 +4,12 @@ The tests above leave these gaps:
 \begin{itemize}
   \item \textbf{Usability.} No study with real users has run. A planned study asks suppliers, buyers and financiers to complete the lifecycle tasks. They then answer the System Usability Scale\autocite{brooke1996} and the Technology Acceptance Model questionnaire\autocite{davis1989}.
   \item \textbf{PostgreSQL.} CI runs the pytest suite on SQLite only. The suite passed on PostgreSQL 17 once, during a review. Code that only PostgreSQL runs, such as the advisory lock and the \mbox{\code{NUMERIC(78, 18)}} amount columns, therefore has no regular test.
-  \item \textbf{Wallet behaviour on Sepolia.} The one-confirmation batch and the one-account rule passed with the test wallet on the local chain. Both still wait for a check with MetaMask on Sepolia. The test wallet runs a batch as separate transactions, so no test has shown that the batch is atomic.
+  \item \textbf{Wallet coverage.} The one-confirmation batch and the one-account rule passed with MetaMask on Sepolia. No other wallet was tried; a wallet without batching gets the two-step flow, which passed only with the test wallet.
+  \item \textbf{RPC nodes.} The server depends on free public Sepolia nodes. The primary node refuses log queries for older blocks at random, so the server falls back to a second node. If both refuse, a sync fails until a later retry.
   \item \textbf{Time-dependent paths.} The contract tests cannot move chain time. Only browser tests on the local chain cover a successful \code{markDefault} and a repayment after default.
   \item \textbf{Page scripts.} The pages have no automated tests. A browser run checked each page fix by hand, so a later change can break a page without a failing test.
   \item \textbf{Coverage.} No tool measured line or branch coverage for the contracts or the server.
-  \item \textbf{Sepolia scope.} The system test ran one lifecycle without errors in the flow. Rejection, cancellation, delisting, pause, suspension and default ran only on the local chain.
-  \item \textbf{Production hosting.} The Render deployment is not done, so Render PostgreSQL, the two gunicorn workers and the proxy headers are untested.
+  \item \textbf{Sepolia scope.} The system tests ran two lifecycles without errors in the flow. Rejection, cancellation, delisting, pause, suspension and default ran only on the local chain.
+  \item \textbf{Production hosting.} The Render deployment ran one lifecycle. Its two gunicorn workers were not tested under concurrent load.
   \item \textbf{Load and static analysis.} No load test ran, and CI runs no static-analysis tool.
 \end{itemize}
