@@ -57,11 +57,11 @@ The sample PDFs name Acme Components and Global Retail. If the Sepolia companies
 
 | Host | Address | Use |
 | --- | --- | --- |
-| Render | `[Render URL]` | Main host, if the app is on Render. |
+| Render | https://sc6106-invoicechain.onrender.com | Main host. |
 | Local server against Sepolia | http://localhost:5000 | Backup host, or the main host if the app is not on Render. |
 | Fallback A (local chain) | http://127.0.0.1:5055 | Only if Sepolia, the RPC node or MetaMask fails. |
 
-- The repository does not record a Render URL yet, and the README lists the Render deployment as not done. To use Render, deploy the app with `docs/deployment.md` section 3, then write the URL in the table.
+- The app runs on Render at https://sc6106-invoicechain.onrender.com. A free Render service sleeps after 15 minutes without traffic, so open it a few minutes before you start.
 - Open the local Sepolia server as `localhost` and Fallback A as `127.0.0.1`. Browsers share cookies across ports of one host name, and both servers use the same session cookie and the same `SECRET_KEY`. Two host names keep the two sessions apart.
 - Each host has its own database. Prepare `INV-2026-003` on the host that you present from.
 

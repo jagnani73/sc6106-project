@@ -62,4 +62,4 @@ A deployment script deploys the three contracts to Sepolia, links the market, ch
   \end{tabular}
 \end{table}
 
-A GitHub Actions workflow runs on every push. It runs the contract tests and the API tests, rebuilds the contract ABIs and fails if they differ from the committed files, and applies the database migrations to an empty database. The web app deploys to Render from a Blueprint file. The start command applies the database migrations and then starts gunicorn. The public URL is \todo{add the Render URL after deployment}.
+A GitHub Actions workflow runs on every push. It runs the contract tests and the API tests, rebuilds the contract ABIs and fails if they differ from the committed files, and applies the database migrations to an empty database. The web app deploys to Render from a Blueprint file. The start command applies the database migrations and then starts gunicorn. The public URL is \url{https://sc6106-invoicechain.onrender.com}. The server reads the chain through two public Sepolia nodes in order of preference. Some backends of the first node have pruned older history and refuse log queries for it, so the server retries and moves to the second node.
