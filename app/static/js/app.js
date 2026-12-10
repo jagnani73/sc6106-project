@@ -268,12 +268,16 @@ const App = (() => {
         if (err && err.code === -32601) return null;
         throw err;
       }
-      const accounts = (permissions || [])
+      // Older MetaMask lists the chosen accounts in a restrictReturnedAccounts caveat. Newer MetaMask can return
+      // the permission with no caveat, so ask the wallet which accounts this site can now see.
+      let accounts = (permissions || [])
         .filter((p) => p.parentCapability === 'eth_accounts')
         .flatMap((p) => p.caveats || [])
         .filter((c) => c.type === 'restrictReturnedAccounts')
         .flatMap((c) => c.value || []);
-      if (accounts.length <= 1) return accounts.length ? accounts[0].toLowerCase() : null;
+      if (!accounts.length) accounts = await provider().request({ method: 'eth_accounts' });
+      accounts = [...new Set(accounts.map((a) => a.toLowerCase()))];
+      if (accounts.length <= 1) return accounts.length ? accounts[0] : null;
       await disconnectAccounts();
       toast(`You selected ${accounts.length} accounts. Select only the one account you want to sign in with.`, 'warn');
     }
