@@ -22,7 +22,7 @@ The registry catches exact duplicates only. A supplier who changes the invoice n
 | Flask API and indexer | Built. The pytest suite passes. |
 | Web pages | Built. The full flow was driven in Chrome with the debug-only test wallet on a local chain. One full invoice lifecycle ran on Sepolia with MetaMask on 2026-12-07. The one-confirmation payment and the one-account sign-in rule still wait for a check with MetaMask on Sepolia. |
 | Sepolia deployment | Done on 2026-12-06. The app indexes it. See the addresses below. |
-| Render deployment | Not done. `render.yaml` is ready. |
+| Render deployment | Live at https://sc6106-invoicechain.onrender.com since 2026-12-10, from the Blueprint in `render.yaml`. |
 | Report | Drafted, in `report/` (LaTeX). The Render URL is still to add. |
 | Testing report | Done, in `docs/testing-report/` (LaTeX). |
 | User manual | Done, in `docs/user-manual/` (LaTeX). The app URL is still to add. |
@@ -65,7 +65,7 @@ flowchart LR
     F -- SQLAlchemy --> D[(Render Postgres<br/>off-chain data + event cache)]
 ```
 
-- **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. If an event arrives after a later event of the same invoice or company, the server replays all events of that invoice or company in chain order.
+- **Chain as the source of truth.** Users sign every state change in MetaMask. The server never holds a key. After each transaction, the browser sends the hash to `POST /api/tx`. The server reads the receipt itself and applies only logs that the deployed contracts emitted. It reads the chain through the nodes listed in `RPC_URL`, in order, and moves to the next node when one refuses, for example because it pruned old history. If an event arrives after a later event of the same invoice or company, the server replays all events of that invoice or company in chain order.
 - **Transactions sent outside the app.** Each page load calls `POST /api/sync`, at most once every 20 seconds. The sync scans contract logs up to two blocks below the chain head (`SYNC_CONFIRMATIONS`), so a transaction sent from Remix or Etherscan appears after two more blocks. Each scan starts 64 blocks below the last scanned block, so it also catches events that a short reorganisation moved. A page-load sync scans at most 10,000 blocks. The verifier's "Sync events now" scans up to 100,000 blocks.
 - **Failed events.** If the server cannot apply an event, it stores the error with the event and retries at every sync. `GET /api/stats` reports the count as `failedEvents`, and the verifier page warns when it is above zero.
 - **Off-chain data.** Invoice numbers, documents and descriptions stay in the database. Only their keccak256 hashes go on-chain. The invoice page recomputes the document hash in the browser and compares it with the registry.
