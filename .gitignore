@@ -48,3 +48,6 @@ instance/
 
 # Partial deployment state of scripts/deploy.py --broadcast (signed transactions)
 deployments/*.progress.json*
+
+# Video recordings and the edit (large, not committed)
+video/
