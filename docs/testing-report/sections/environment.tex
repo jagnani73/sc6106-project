@@ -14,7 +14,7 @@ Table~\ref{tab:environments} lists the four test environments. Table~\ref{tab:ve
     Development laptop (Windows 11) & 1 to 3 & Remix simulator (level 1); FakeChain (levels 2 and 3) & Temporary SQLite file \\
     GitHub Actions (\code{ubuntu-latest}) & 4 & As on the laptop & Temporary SQLite file; an empty SQLite file for the migrations \\
     Local chain on the laptop & 5, 6 & ganache, chain id 1337, deterministic accounts, contracts from \code{scripts/deploy\_local.py} with a zero grace period & A separate database (own \code{DATABASE\_URL}) \\
-    Sepolia with MetaMask & 7 & Sepolia (chain id 11155111) through a public RPC node; contracts in \code{deployments/sepolia.json} & SQLite file \code{instance/sc6106.db} \\
+    Sepolia with MetaMask & 7 & Sepolia (chain id 11155111) through a public RPC node; contracts in \code{deployments/sepolia.json} & SQLite file \code{instance/sc6106.db} (7 December); Render Postgres (10 December) \\
     \bottomrule
   \end{tabularx}
 \end{table}

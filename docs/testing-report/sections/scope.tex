@@ -2,7 +2,7 @@
 
 This report gives the test evidence for InvoiceChain, the invoice-financing application that the technical report describes. It states what the team tested at each level, the results, the defects found and the parts that remain untested.
 
-The chain is the source of truth, so testing starts at the smart contracts. Each higher level adds a part that the level below cannot reach: the event index, the pages, the wallet and the public network. The lower levels are automated, finish in seconds and run at every push. The higher levels are manual and ran in each review round. Table~\ref{tab:levels} lists the levels.
+The chain is the source of truth, so testing starts at the smart contracts. Each higher level adds a part that the level below cannot reach: the event index, the pages, the wallet and the public network. The lower levels are automated, finish in seconds and run at every push to \code{main}. The higher levels are manual and ran in each review round. Table~\ref{tab:levels} lists the levels.
 
 \begin{table}[!htbp]
   \centering
@@ -29,5 +29,5 @@ The chain is the source of truth, so testing starts at the smart contracts. Each
   \item[API and indexer tests.] pytest drives the Flask app through its test client. A FakeChain replaces the RPC node: it returns prepared receipts and decoded events, and it can simulate a node failure. The server code above it runs unchanged. Wallet signatures are real (\code{eth\_account}), so sign-in runs end to end. \code{TEST\_DATABASE\_URL} points the suite at PostgreSQL instead of SQLite.
   \item[Deployment-script tests.] These tests cover the parts of \code{scripts/deploy.py} that need no network. They check the resume of a partial deployment, the nonce order and the creation-code check. No test signs or sends a real transaction.
   \item[Browser end-to-end tests.] A debug-only test wallet (\code{dev-wallet.js}) replaces MetaMask. It forwards JSON-RPC calls to the unlocked ganache accounts and adds an account switcher, so one tester can act in every role. It loads only in debug mode on a local chain id (1337 or 31337). The tester moved chain time with \code{evm\_increaseTime} and \code{evm\_mine}.
-  \item[System test on Sepolia.] The team ran one full invoice lifecycle with MetaMask against the deployed contracts. Only this level uses the real wallet and the public network.
+  \item[System test on Sepolia.] The team ran two full invoice lifecycles with MetaMask against the deployed contracts (Section~\ref{sec:sepolia}). Only this level uses the real wallet and the public network.
 \end{description}

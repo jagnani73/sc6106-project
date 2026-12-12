@@ -10,6 +10,6 @@ The tests above leave these gaps:
   \item \textbf{Page scripts.} The pages have no automated tests. A browser run checked each page fix by hand, so a later change can break a page without a failing test.
   \item \textbf{Coverage.} No tool measured line or branch coverage for the contracts or the server.
   \item \textbf{Sepolia scope.} The system tests ran two lifecycles without errors in the flow. Rejection, cancellation, delisting, pause, suspension and default ran only on the local chain.
-  \item \textbf{Production hosting.} The Render deployment ran one lifecycle. Its two gunicorn workers were not tested under concurrent load.
+  \item \textbf{Production hosting.} The Render deployment ran three lifecycles by 12 December, one user at a time. Its two gunicorn workers were not tested under concurrent load.
   \item \textbf{Load and static analysis.} No load test ran, and CI runs no static-analysis tool.
 \end{itemize}
