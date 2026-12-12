@@ -20,13 +20,13 @@ The registry catches exact duplicates only. A supplier who changes the invoice n
 | --- | --- |
 | Smart contracts | Built. The Remix unit tests pass in the command-line runner. |
 | Flask API and indexer | Built. The pytest suite passes. |
-| Web pages | Built. The full flow was driven in Chrome with the debug-only test wallet on a local chain. Two full invoice lifecycles ran on Sepolia with MetaMask: on 2026-12-07 locally, and on 2026-12-10 on Render, where the one-confirmation payments and the one-account sign-in rule also passed. |
+| Web pages | Built. The full flow was driven in Chrome with the debug-only test wallet on a local chain. Full invoice lifecycles ran on Sepolia with MetaMask: on 2026-12-07 locally, on 2026-12-10 on Render, where the one-confirmation payments and the one-account sign-in rule also passed, and on 2026-12-12 on Render for the demonstration video. |
 | Sepolia deployment | Done on 2026-12-06. The app indexes it. See the addresses below. |
 | Render deployment | Live at https://sc6106-invoicechain.onrender.com since 2026-12-10, from the Blueprint in `render.yaml`. |
-| Report | Drafted, in `report/` (LaTeX). The Render URL is still to add. |
+| Report | Done, in `report/` (LaTeX). |
 | Testing report | Done, in `docs/testing-report/` (LaTeX). |
-| User manual | Done, in `docs/user-manual/` (LaTeX). The app URL is still to add. |
-| Slides and demo | Deck done. The spoken script and the demo runbook are in `docs/presentation/`. |
+| User manual | Done, in `docs/user-manual/` (LaTeX). |
+| Slides and demo | Deck and demonstration video done. The spoken script, the demo runbook and the recording guide are in `docs/presentation/`. |
 | Individual contribution reports | Each member writes their own. |
 
 ## How it works
@@ -236,4 +236,4 @@ See [docs/deployment.md](docs/deployment.md) for the Sepolia deployment (with `s
 - [Deployment guide](docs/deployment.md)
 - [Testing report](docs/testing-report/main.tex) and [user manual](docs/user-manual/main.tex) (LaTeX; build with any LaTeX distribution)
 - [Presentation script](docs/presentation/script.md) and [demo runbook](docs/presentation/demo-runbook.md)
-- Sample invoices: [INV-2026-001.pdf](docs/demo/INV-2026-001.pdf), [INV-2026-002.pdf](docs/demo/INV-2026-002.pdf), [INV-2026-003.pdf](docs/demo/INV-2026-003.pdf)
+- Sample invoices: `INV-2026-001.pdf` to `INV-2026-005.pdf` in [docs/demo](docs/demo). `scripts/make_demo_invoice.py` makes more.

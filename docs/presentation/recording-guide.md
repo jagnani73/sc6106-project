@@ -1,6 +1,6 @@
 # Recording guide: silent screen clips for the video
 
-The video has two parts: the slides, then the live demonstration on Sepolia. You record only the demonstration, as six short silent clips. The slides are built from the deck's PDF. A cloned voice reads the script over both parts afterwards (`script.md` for the slides, the lines in "Narration" below for the clips), and the clips are fitted to the voice.
+The video follows `script.md`: slides 1 to 8, the live demonstration on Sepolia, then slides 9 to 11. You record only the demonstration, without sound, as six short clips or as one continuous recording. The final video used one continuous recording. The slides are built from the deck's PDF. A cloned voice reads the script over all parts afterwards (`script.md` for the slides, the lines in "Narration" below for the demonstration).
 
 Record on the public app, https://sc6106-invoicechain.onrender.com. Use the invoice `INV-2026-004` (spare: `INV-2026-005`). Invoices 001 to 003 are already used, and their keys stay taken. `scripts/make_demo_invoice.py` makes more.
 
@@ -130,7 +130,7 @@ These lines are read over the clips. They follow the formal register of `script.
 
 ## After you record
 
-1. Check that the six clips are in `Project/video/raw/` and that `Project/video/slides.pdf` exists.
+1. Check that the recording and `Project/video/slides.pdf` exist.
 2. Close the screen recorder. The voice model needs about 3.5 GB of the 8 GB GPU, and a recorder can hold the rest.
-3. Ask for the edit. The cloned voice reads the slide script and the narration, the clips are fitted to it, and the whole video is exported as one MP4 of about ten minutes.
+3. Ask for the edit. The cloned voice reads the slide script and the narration. The edit keeps the whole demonstration in order: it plays waits and sign-ins faster, with a speed badge, and cuts nothing. It exports one MP4 of at most ten minutes, with burned-in captions and an SRT file.
 4. Watch it, then upload it (for example, YouTube "Unlisted" or Google Drive with link access) and email the link before 6:30 pm on Monday 14 December.
