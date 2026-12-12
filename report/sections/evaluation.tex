@@ -5,7 +5,7 @@
 The project has two automated test suites. Both pass on the final code.
 \begin{itemize}
   \item \textbf{Contract tests.} \nContractTests{} unit tests in the Remix \code{\_test.sol} format cover the token, the registry and the market. Helper contracts act as separate suppliers, buyers and financiers, so each test calls the contracts from the right role. The tests run in the Remix plugin and in the command-line runner.
-  \item \textbf{API and script tests.} \nApiTests{} pytest tests cover sign-in, onboarding, invoice drafts, access control, the indexer, the log scan and the resume logic of the deployment script. A fake chain feeds events to the indexer, including late, repeated and out-of-order events. The suite uses SQLite by default and PostgreSQL when a test database URL is set.
+  \item \textbf{API and script tests.} \nApiTests{} pytest tests cover sign-in, onboarding, invoice drafts, access control, the indexer, the log scan, the failover between RPC nodes and the resume logic of the deployment script. A fake chain feeds events to the indexer, including late, repeated and out-of-order events. The suite uses SQLite by default and PostgreSQL when a test database URL is set.
 \end{itemize}
 
 \subsection{Scenario-based evaluation}

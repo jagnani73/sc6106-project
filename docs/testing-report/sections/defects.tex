@@ -1,6 +1,6 @@
 \section{Defects Found and Fixed}\label{sec:defects}
 
-Four test and review rounds ran on 6 and 7 December 2026. Table~\ref{tab:rounds} summarises them. The team fixed every finding and tested it again, unless the table states otherwise.
+Five test and review rounds ran between 6 and 10 December 2026. Table~\ref{tab:rounds} summarises them. The team fixed every finding and tested it again, unless the table states otherwise.
 
 \begin{table}[!htbp]
   \centering
@@ -21,6 +21,8 @@ Four test and review rounds ran on 6 and 7 December 2026. Table~\ref{tab:rounds}
     & Independent code review & 3 confirmed bugs & All fixed \\
     \midrule
     4. System test on Sepolia & MetaMask walkthrough of one lifecycle & 5 findings & All fixed \\
+    \midrule
+    5. Public deployment & Second MetaMask lifecycle on Render, 10 December (Section~\ref{sec:sepolia}) & 2 bugs; MetaMask's site warning & Bugs fixed \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -50,7 +52,9 @@ Table~\ref{tab:defects} lists selected defects. The severity classes are this re
     Medium & 3 & In the deploy script, a lagging node could underprice the \code{setMarket} gas, and the recovery advice would have redeployed every contract. & \tname{test_a_reverted_step_stops_the_run_and_only_that_step_is_signed_again} \\
     Medium & 3 & A list reload re-enabled a busy row, and two payments could share one allowance. A suspended supplier could not delete drafts in the page. & Browser \\
     Medium & 4 & A pending application could still be edited. & \tname{test_pending_application_is_locked_until_the_verifier_decides} \\
-    Medium & 4 & An error appeared between the approval and the funding. MetaMask could connect several accounts at once. & Browser; MetaMask check of the account rule pending \\
+    Medium & 4 & An error appeared between the approval and the funding. MetaMask could connect several accounts at once. & Browser; MetaMask on Sepolia (round 5) \\
+    Medium & 5 & Some public RPC backends refused log queries for older blocks (``pruned history unavailable''), so the log scan on the server failed. & \tname{test_a_pruned_history_refusal_moves_to_the_next_node}, \tname{test_which_errors_are_retried} (6) \\
+    Medium & 5 & Newer MetaMask versions omit the permission caveat that lists the connected accounts, so the one-account check saw none and let two through. & MetaMask on Sepolia \\
     \midrule
     Low & 2 & Sign-in broke on a network switch. Pages waited on wallet pop-ups. Any account change reloaded the page. Unverified buyers appeared in the buyer list. View document could open a 404. & Browser \\
     Low & 3--4 & Irreversible actions did not ask for confirmation. Tables were too wide at tablet width. The two-step payment was unclear. Toasts belonged on the left. & Browser \\

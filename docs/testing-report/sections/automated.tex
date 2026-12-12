@@ -2,25 +2,25 @@
 
 \subsection{Summary}
 
-Both suites ran on 7 December 2026 on commit \code{352d920}, with a clean working tree. Table~\ref{tab:results} gives the results. Both commands ended with exit code 0.
+Both suites ran on 12 December 2026 on commit \code{6058304}, with a clean working tree. Table~\ref{tab:results} gives the results. Both commands ended with exit code 0.
 
 \begin{table}[!htbp]
   \centering
   \footnotesize
-  \caption{Automated test results, 7 December 2026}
+  \caption{Automated test results, 12 December 2026}
   \label{tab:results}
   \begin{tabularx}{\linewidth}{@{}L{3.7cm}>{\raggedright\arraybackslash}X rrrr@{}}
     \toprule
     \textbf{Suite} & \textbf{Command} & \textbf{Tests} & \textbf{Passed} & \textbf{Failed} & \textbf{Time} \\
     \midrule
-    Contract unit tests & \code{pnpm run test:contracts} & \nContractTests & \nContractTests & 0 & 3.584~s$^{a}$ \\
-    pytest suite: API, indexer and deployment script & \code{.venv/Scripts/python -m pytest -p no:cacheprovider} & \nPyTests & \nPyTests & 0 & 6.70~s \\
+    Contract unit tests & \code{pnpm run test:contracts} & \nContractTests & \nContractTests & 0 & 3.012~s$^{a}$ \\
+    pytest suite: API, indexer and deployment script & \code{.venv/Scripts/python -m pytest -p no:cacheprovider} & \nPyTests & \nPyTests & 0 & 5.82~s \\
     \bottomrule
     \multicolumn{6}{@{}p{0.95\linewidth}@{}}{\scriptsize $^{a}$ Test time that the runner reports. It excludes compilation.}
   \end{tabularx}
 \end{table}
 
-The contract runner printed ``Passed: 47'' and ``Failed: 0''. It also printed \code{dumpStorage} stack traces, which come from the Remix simulator and do not mark a failed test. pytest collected \nPyTests{} tests (\code{--collect-only}): \nApiTests{} API tests in four files and \nScriptTests{} deployment-script tests. Five of the 91 test functions are parametrised, which gives the \nPyTests{} tests.
+The contract runner printed ``Passed: 47'' and ``Failed: 0''. It also printed \code{dumpStorage} stack traces, which come from the Remix simulator and do not mark a failed test. pytest collected \nPyTests{} tests (\code{--collect-only}): \nApiTests{} API tests in five files and \nScriptTests{} deployment-script tests. Six of the 99 test functions are parametrised, which gives the \nPyTests{} tests.
 
 \subsection{Contract unit tests}
 
@@ -75,6 +75,7 @@ Table~\ref{tab:api-tests} gives the pytest files, their test counts and what the
     \tname{tests/test_companies.py} & 15 & Applications and their checks; UEN squatting; on-chain name wins; registration events apply once; suspension events; pending application locked; early status and financier events have no effect \\
     \tname{tests/test_invoices.py} & 58 & Drafts; canonical invoice numbers (5) and look-alike letters; input checks (9); duplicates; full lifecycle through events; draft linking (3); out-of-order events; exact amounts; access rules per role; draft deletion; out-of-range ids (8) \\
     \tname{tests/test_chain_sync.py} & 24 & Transaction reports: malformed, pending and failed transactions, JSON 502 on node errors (2), rate limits; log scan: cursor, chunks, confirmation depth, rescan; no double apply; failed handlers recorded, retried and rotated; JSON errors \\
+    \tname{tests/test_rpc.py} & 13 & RPC failover: a pruned-history refusal, a network error or a timeout moves to the next node; a load-balanced node is asked again first; real errors return at once; which errors are retried (6); the node list in \code{RPC\_URL} \\
     \midrule
     \textbf{API tests} & \textbf{\nApiTests} & \\
     \tname{tests/test_deploy.py} & \nScriptTests & Signed transactions saved before sending; resume signs only missing steps; a reverted step stops the run; nonces; progress file; creation-code check \\
@@ -88,4 +89,4 @@ Table~\ref{tab:api-tests} gives the pytest files, their test counts and what the
 
 The workflow \code{.github/workflows/ci.yml} runs on every push to \code{main} and on every pull request. Its first job installs the locked packages, runs the contract tests, rebuilds the ABIs and fails if they differ from the committed files. Its second job installs \code{requirements-dev.txt}, runs pytest and applies every migration to an empty SQLite database.
 
-The five latest runs (\code{gh run list --limit 5}) started between 23:58 on 6 December and 01:52 on 7 December 2026, Singapore time. All five succeeded, in 37 to 47 seconds each. The latest run tested commit \code{352d920}, the same commit as the local runs. Its log shows ``Passed: 46'' and ``Failed: 0'' for the contracts, and both migrations applied. The CI step adds a second \code{-q} to the one in \code{pytest.ini}, which hides the pytest summary line. The step result therefore comes from the exit code only.
+The five latest runs (\code{gh run list --limit 5}) started between 18:45 on 10 December and 13:33 on 12 December 2026, Singapore time. All five succeeded, in 40 to 46 seconds each. The latest run tested commit \code{6058304}, the same commit as the local runs. Its log shows ``Passed: 47'' and ``Failed: 0'' for the contracts, and both migrations applied. The CI step adds a second \code{-q} to the one in \code{pytest.ini}, which hides the pytest summary line. The step result therefore comes from the exit code only.
