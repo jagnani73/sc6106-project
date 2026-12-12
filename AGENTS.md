@@ -1,6 +1,6 @@
 # Agent notes: SC6106 InvoiceChain
 
-Invoice financing DApp for the SC6106 group project. The brief is in `docs/SC6106 Group Project.md`. The README describes the product, architecture and status.
+Invoice financing DApp for the SC6106 group project. The course brief is not in the repository: it is course material, and the repository is public. The README describes the product, architecture and status.
 
 ## Identity and submission rules
 

@@ -233,7 +233,6 @@ See [docs/deployment.md](docs/deployment.md) for the Sepolia deployment (with `s
 
 ## Documents
 
-- [Project brief](docs/SC6106%20Group%20Project.md): text copy of [SC6106 Group Project.docx](docs/SC6106%20Group%20Project.docx).
 - [Deployment guide](docs/deployment.md)
 - [Testing report](docs/testing-report/main.tex) and [user manual](docs/user-manual/main.tex) (LaTeX; build with any LaTeX distribution)
 - [Presentation script](docs/presentation/script.md) and [demo runbook](docs/presentation/demo-runbook.md)
