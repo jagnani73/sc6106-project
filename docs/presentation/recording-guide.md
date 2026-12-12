@@ -2,7 +2,7 @@
 
 The video has two parts: the slides, then the live demonstration on Sepolia. You record only the demonstration, as six short silent clips. The slides are built from the deck's PDF. A cloned voice reads the script over both parts afterwards (`script.md` for the slides, the lines in "Narration" below for the clips), and the clips are fitted to the voice.
 
-Record on the public app, https://sc6106-invoicechain.onrender.com. Use the invoice `INV-2026-003`: `INV-2026-001` and `INV-2026-002` are already used, and their keys stay taken.
+Record on the public app, https://sc6106-invoicechain.onrender.com. Use the invoice `INV-2026-004` (spare: `INV-2026-005`). Invoices 001 to 003 are already used, and their keys stay taken. `scripts/make_demo_invoice.py` makes more.
 
 ## Before you record
 
@@ -69,28 +69,28 @@ If something goes wrong before you confirm a transaction, stop and record that c
 1. Open "New invoice" if it is closed.
 2. Fill in:
    - Buyer: Global Retail Pte Ltd
-   - Invoice number: `INV-2026-003`
+   - Invoice number: `INV-2026-004`
    - Amount: `4250`
    - Issue date: 6 Dec 2026
    - Due date: 4 Feb 2027
-   - Document: `Project/docs/demo/INV-2026-003.pdf`
+   - Document: `Project/docs/demo/INV-2026-004.pdf`
 3. Click "Save and register on-chain". Confirm in MetaMask.
 4. Wait for "confirmed". The row shows pending, with a token number. Note the number (`#N`).
 5. Wait 15 seconds, so the public nodes see the new block.
-6. Fill in the form again, with the invoice number `INV 2026 003` (spaces, no hyphens), and attach the same PDF.
+6. Fill in the form again, with the invoice number `INV 2026 004` (spaces, no hyphens), and attach the same PDF.
 7. Click "Save and register on-chain". The page refuses with "This invoice number already backs invoice #N…", and MetaMask does not open. Hold on the message for 3 seconds.
 
-If MetaMask opens a prompt for the copy, click Reject, wait 15 seconds and try step 7 again. A draft row `INV 2026 003` then stays in the list. Delete it after the recording.
+If MetaMask opens a prompt for the copy, click Reject, wait 15 seconds and try step 7 again. A draft row `INV 2026 004` then stays in the list. Delete it after the recording.
 
 ### 02-confirm (buyer)
 
-1. Find `INV-2026-003`. Click "View document" and close the tab again.
+1. Find `INV-2026-004`. Click "View document" and close the tab again.
 2. Click "Confirm" and accept the question. Confirm in MetaMask.
 3. Wait for the status "confirmed".
 
 ### 03-list (supplier)
 
-1. On the row of `INV-2026-003`, click "List".
+1. On the row of `INV-2026-004`, click "List".
 2. Enter the ask price `4200`. Hold on the preview for 3 seconds: the discount, the yield and the fee.
 3. Click "List on the market". Confirm in MetaMask.
 4. Wait for the status "listed".
@@ -111,7 +111,7 @@ If MetaMask opens a prompt for the copy, click Reject, wait 15 seconds and try s
 
 ### 06-repay (buyer)
 
-1. On the row of `INV-2026-003`, click "Repay".
+1. On the row of `INV-2026-004`, click "Repay".
 2. Hold on the review for 3 seconds: the face value, the payee and no fee.
 3. Confirm, then confirm once in MetaMask.
 4. Wait for the status "repaid".
