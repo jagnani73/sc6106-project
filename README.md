@@ -161,7 +161,7 @@ scripts/deploy.py       Deploys to Sepolia, or records a Remix deployment
 scripts/deploy_local.py Deploys to a local test chain for UI testing
 scripts/seed_local.py   Fills a local test deployment with demo data
 deployments/            Contract addresses per network
-docs/                   Project brief and deployment guide
+docs/                   Deployment guide, testing report, user manual, presentation, demo invoices
 docs/demo/              Sample invoice PDFs for demonstrations
 docs/screenshots/       Screenshots of every page, from the seeded local deployment
 report/                 Project report (LaTeX)

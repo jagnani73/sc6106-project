@@ -6,6 +6,8 @@ This runbook covers the live demonstration on Monday 14 December 2026. The demon
 - Text in square brackets is a note for the presenters.
 - Fallback A runs the same steps on a local test chain. Fallback B uses the backup screenshot slides.
 
+> **Note:** The team presented with the recorded video instead (link in the README). Since that recording, `INV-2026-001` to `INV-2026-004` are all used on Sepolia. For a new live demonstration, use `INV-2026-005` in place of `INV-2026-002`, and make a new prepared invoice with `scripts/make_demo_invoice.py` in place of `INV-2026-003`.
+
 ## Roles and accounts
 
 Use four MetaMask accounts. Each account must hold Sepolia ETH for gas.
@@ -145,11 +147,11 @@ Use Method 1 if you can. Method 2 adds an account picker and a signature to each
 6. The form resets after a registration, and the issue date returns to today. Enter the demo values again, but type the invoice number as `INV 2026 002`, and attach the same PDF.
 7. Click "Save and register on-chain".
 
-Expected result: the page refuses at once, with no MetaMask prompt: "This invoice number already backs live invoice #N. It cannot be financed twice."
+Expected result: the page refuses at once, with no MetaMask prompt: "This invoice number already backs invoice #N for this buyer. It cannot be financed twice."
 
 The public RPC spreads requests across nodes, and one node can lag behind another. If the server's node has not seen the new invoice yet:
 
-- The upload can pass, and the page then stops at the simulation with "This invoice number already backs a live invoice. It cannot be financed twice. The draft is saved in the list below." This is also a refusal. Point to the message.
+- The upload can pass, and the page then stops at the simulation with "This invoice number already backs invoice #N for this buyer. It cannot be financed twice. The draft is saved in the list below." This is also a refusal. Point to the message.
 - If MetaMask opens a prompt for the copy, click "Reject" in MetaMask. Wait one block, then do step 7 again.
 - In both cases a draft row `INV 2026 002` stays in the list. Delete it with "Delete draft" after the class.
 

@@ -126,7 +126,7 @@ Target 4:40 · running total 8:09
 
 Target 0:35 · 72 words · estimated 0:33 · running total 8:42
 
-> Forty-seven contract tests and one hundred and thirteen API and script tests pass, and continuous integration runs them on every push. All sixteen fraud and failure scenarios pass. Three rounds of browser tests found interface defects, and we fixed each one. At mainnet prices, one lifecycle costs about thirty-one US cents under the old gas schedule, and at most one point one nine US dollars under EIP eighty thirty-seven, which Sepolia applies.
+> Forty-seven contract tests and one hundred and twenty-six API and script tests pass, and continuous integration runs them on every push to the main branch. All sixteen fraud and failure scenarios pass. Three rounds of browser tests found interface defects, and we fixed each one. At mainnet prices, one lifecycle costs about thirty-one US cents under the old gas schedule, and at most one point one nine US dollars under EIP eighty thirty-seven, which Sepolia applies.
 
 [Click to the next slide.]
 
