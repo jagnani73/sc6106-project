@@ -8,6 +8,8 @@ Group project for SC6106 Blockchain Development Fundamentals (Part 1), Nanyang T
 - Maxine Koh (G2604856A)
 - Li Yunwei (G2607134L)
 
+**Demonstration video:** [InvoiceChain on Sepolia, slides and live demonstration (8 min 20 s)](https://entuedu-my.sharepoint.com/:v:/g/personal/g260005_e_ntu_edu_sg/IQAxom7Z47qTQIn8t9qmKsT-AYjxaUet_o8VcjEEo3w-MWE?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=jb7lvY). **Live app:** https://sc6106-invoicechain.onrender.com
+
 InvoiceChain is a decentralised application (DApp) for invoice financing, also called factoring. A small supplier sells a buyer-confirmed invoice to a financier at a discount and gets cash before the due date. By the due date, the buyer pays the full amount to the financier.
 
 The DApp targets one fraud type: double financing. In that fraud, a supplier pledges the same invoice to more than one lender. Each lender sees only its own records, so no single lender can detect it. InvoiceChain keeps one shared registry of live invoices on Ethereum. The registry rejects a second invoice with the same supplier, buyer and invoice number, or a second invoice from the same supplier with the same document.
